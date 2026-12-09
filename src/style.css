@@ -118,6 +118,16 @@ button:disabled {
   font-weight: 400;
 }
 
+#hero-list .hero-entry--untagged {
+  border-color: #9c3d3a;
+}
+
+#hero-list .hero-entry--untagged > summary,
+#hero-list .hero-section--untagged > summary,
+.hero-detail--untagged {
+  color: #ff817a;
+}
+
 .hero-detail-list {
   display: grid;
   grid-template-columns: minmax(8rem, max-content) minmax(0, 1fr);

@@ -121,7 +121,10 @@ function createDetails(label: string, className: string): HTMLDetailsElement {
   return details;
 }
 
-function createDefinitionList(entries: [string, string][]): HTMLDListElement {
+function createDefinitionList(
+  entries: [string, string][],
+  highlightedLabels: string[] = [],
+): HTMLDListElement {
   const list = document.createElement("dl");
   list.className = "hero-detail-list";
   for (const [label, value] of entries) {
@@ -129,6 +132,10 @@ function createDefinitionList(entries: [string, string][]): HTMLDListElement {
     term.textContent = label;
     const description = document.createElement("dd");
     description.textContent = value;
+    if (highlightedLabels.includes(label)) {
+      term.classList.add("hero-detail--untagged");
+      description.classList.add("hero-detail--untagged");
+    }
     list.append(term, description);
   }
   return list;
@@ -153,9 +160,16 @@ function formatLabel(value: string): string {
 }
 
 function renderHero(hero: Hero): HTMLDetailsElement {
-  const entry = createDetails(`${hero.name} (ID ${hero.id})`, "hero-entry");
+  const hasTags = hero.tags.length > 0;
+  const entry = createDetails(
+    `${hero.name} (ID ${hero.id})${hasTags ? "" : " — no tags"}`,
+    hasTags ? "hero-entry" : "hero-entry hero-entry--untagged",
+  );
 
-  const overview = createDetails("Overview", "hero-section");
+  const overview = createDetails(
+    "Overview",
+    hasTags ? "hero-section" : "hero-section hero-section--untagged",
+  );
   const overviewRows: [string, string][] = [
     ["Complexity", String(hero.complexity)],
     ["Tags", hero.tags.length > 0 ? hero.tags.join(", ") : "None"],
@@ -172,7 +186,7 @@ function renderHero(hero: Hero): HTMLDetailsElement {
       hero.playerSelectable ? "Yes" : "No",
     ]);
   }
-  overview.append(createDefinitionList(overviewRows));
+  overview.append(createDefinitionList(overviewRows, hasTags ? [] : ["Tags"]));
   entry.append(overview);
 
   const description = createDetails("Description", "hero-section");
@@ -251,7 +265,7 @@ function renderResults(build: FeaturedBuild, heroes: Hero[]): void {
   ]);
   buildDetails.replaceChildren(...Array.from(buildRows.childNodes));
 
-  heroCount.textContent = `${heroes.length} heroes available. Expand a hero, then open a section for details.`;
+  heroCount.textContent = `${heroes.length} heroes available. Red names have no overview tags. Expand a hero, then open a section for details.`;
   heroList.replaceChildren(...heroes.map(renderHero));
 }
 
