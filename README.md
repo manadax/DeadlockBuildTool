@@ -5,6 +5,8 @@ Pages. Its API panel displays a community build and expandable hero details,
 including overview, descriptions, starting stats, loadout identifiers, and
 level progression.
 
+**Live site:** [manadax.github.io/DeadlockBuildTool](https://manadax.github.io/DeadlockBuildTool/)
+
 ## Local development
 
 Requires Node.js 22.18+ and pnpm 12.28.0.
