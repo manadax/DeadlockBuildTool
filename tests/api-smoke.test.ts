@@ -40,8 +40,20 @@ test("heroes assets endpoint returns named heroes with numeric IDs", async () =>
   const firstHero = payload[0] as {
     id?: unknown;
     name?: unknown;
+    description?: unknown;
+    starting_stats?: unknown;
+    items?: unknown;
+    level_info?: unknown;
   };
 
   assert.equal(typeof firstHero.id, "number");
   assert.equal(typeof firstHero.name, "string");
+  for (const section of [
+    firstHero.description,
+    firstHero.starting_stats,
+    firstHero.items,
+    firstHero.level_info,
+  ]) {
+    assert.ok(section !== null && typeof section === "object" && !Array.isArray(section));
+  }
 });

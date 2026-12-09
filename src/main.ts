@@ -15,7 +15,7 @@ const statusMessage = requireElement<HTMLParagraphElement>("#api-status");
 const resultsPanel = requireElement<HTMLDivElement>("#api-results");
 const buildDetails = requireElement<HTMLDListElement>("#build-details");
 const heroCount = requireElement<HTMLParagraphElement>("#hero-count");
-const heroList = requireElement<HTMLUListElement>("#hero-list");
+const heroList = requireElement<HTMLDivElement>("#hero-list");
 
 type FeaturedBuild = {
   name: string;
@@ -26,10 +26,19 @@ type FeaturedBuild = {
 type Hero = {
   id: number;
   name: string;
+  complexity: number;
+  tags: string[];
+  heroType?: string;
+  gender?: string;
+  playerSelectable?: boolean;
+  description: Record<string, unknown>;
+  startingStats: Record<string, unknown>;
+  items: Record<string, unknown>;
+  levelInfo: Record<string, unknown>;
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 async function fetchArray(path: string): Promise<unknown[]> {
@@ -72,41 +81,178 @@ function parseHeroes(payload: unknown[]): Hero[] {
     if (
       !isRecord(value) ||
       typeof value.id !== "number" ||
-      typeof value.name !== "string"
+      typeof value.name !== "string" ||
+      typeof value.complexity !== "number" ||
+      !Array.isArray(value.tags) ||
+      !value.tags.every((tag) => typeof tag === "string") ||
+      !isRecord(value.description) ||
+      !isRecord(value.starting_stats) ||
+      !isRecord(value.items) ||
+      !isRecord(value.level_info)
     ) {
-      throw new Error("The heroes endpoint returned an unexpected hero shape.");
+      throw new Error("The heroes endpoint returned an unexpected hero asset.");
     }
 
-    return { id: value.id, name: value.name };
+    return {
+      id: value.id,
+      name: value.name,
+      complexity: value.complexity,
+      tags: value.tags,
+      heroType: typeof value.hero_type === "string" ? value.hero_type : undefined,
+      gender: typeof value.gender === "string" ? value.gender : undefined,
+      playerSelectable:
+        typeof value.player_selectable === "boolean"
+          ? value.player_selectable
+          : undefined,
+      description: value.description,
+      startingStats: value.starting_stats,
+      items: value.items,
+      levelInfo: value.level_info,
+    };
   });
 }
 
-function renderResults(build: FeaturedBuild, heroes: Hero[]): void {
-  buildDetails.replaceChildren();
-  for (const [label, value] of [
-    ["Name", build.name],
-    ["Build ID", String(build.buildId)],
-    ["Hero ID", String(build.heroId)],
-  ]) {
+function createDetails(label: string, className: string): HTMLDetailsElement {
+  const details = document.createElement("details");
+  details.className = className;
+  const summary = document.createElement("summary");
+  summary.textContent = label;
+  details.append(summary);
+  return details;
+}
+
+function createDefinitionList(entries: [string, string][]): HTMLDListElement {
+  const list = document.createElement("dl");
+  list.className = "hero-detail-list";
+  for (const [label, value] of entries) {
     const term = document.createElement("dt");
     term.textContent = label;
     const description = document.createElement("dd");
     description.textContent = value;
-    buildDetails.append(term, description);
+    list.append(term, description);
   }
+  return list;
+}
 
-  heroCount.textContent = `${heroes.length} heroes available`;
-  heroList.replaceChildren();
-  for (const hero of heroes.slice(0, 8)) {
-    const item = document.createElement("li");
-    item.textContent = `${hero.name} (ID ${hero.id})`;
-    heroList.append(item);
+function formatApiValue(value: unknown): string {
+  if (Array.isArray(value)) {
+    return value.map(formatApiValue).join(", ");
   }
-  if (heroes.length > 8) {
-    const remaining = document.createElement("li");
-    remaining.textContent = `And ${heroes.length - 8} more`;
-    heroList.append(remaining);
+  if (isRecord(value)) {
+    return Object.entries(value)
+      .map(([key, child]) => `${formatLabel(key)}: ${formatApiValue(child)}`)
+      .join("; ");
   }
+  return value === null ? "null" : String(value);
+}
+
+function formatLabel(value: string): string {
+  return value
+    .replace(/_/g, " ")
+    .replace(/\b[a-z]/g, (letter) => letter.toUpperCase());
+}
+
+function renderHero(hero: Hero): HTMLDetailsElement {
+  const entry = createDetails(`${hero.name} (ID ${hero.id})`, "hero-entry");
+
+  const overview = createDetails("Overview", "hero-section");
+  const overviewRows: [string, string][] = [
+    ["Complexity", String(hero.complexity)],
+    ["Tags", hero.tags.length > 0 ? hero.tags.join(", ") : "None"],
+  ];
+  if (hero.heroType) {
+    overviewRows.push(["Hero type", hero.heroType]);
+  }
+  if (hero.gender) {
+    overviewRows.push(["Gender", hero.gender]);
+  }
+  if (hero.playerSelectable !== undefined) {
+    overviewRows.push([
+      "Player selectable",
+      hero.playerSelectable ? "Yes" : "No",
+    ]);
+  }
+  overview.append(createDefinitionList(overviewRows));
+  entry.append(overview);
+
+  const description = createDetails("Description", "hero-section");
+  description.append(
+    createDefinitionList(
+      Object.entries(hero.description).map(([key, value]) => [
+        formatLabel(key),
+        formatApiValue(value),
+      ]),
+    ),
+  );
+  entry.append(description);
+
+  const stats = createDetails("Starting stats", "hero-section");
+  stats.append(
+    createDefinitionList(
+      Object.entries(hero.startingStats).map(([key, value]) => {
+        if (isRecord(value) && "value" in value) {
+          const label =
+            typeof value.display_stat_name === "string"
+              ? value.display_stat_name
+              : formatLabel(key);
+          return [label, formatApiValue(value.value)];
+        }
+        return [formatLabel(key), formatApiValue(value)];
+      }),
+    ),
+  );
+  entry.append(stats);
+
+  const items = createDetails("Loadout identifiers", "hero-section");
+  items.append(
+    createDefinitionList(
+      Object.entries(hero.items).map(([key, value]) => [
+        formatLabel(key),
+        formatApiValue(value),
+      ]),
+    ),
+  );
+  entry.append(items);
+
+  const progression = createDetails("Level progression", "hero-section");
+  const levels = Object.entries(hero.levelInfo)
+    .filter(([, value]) =>
+      isRecord(value) ? Object.keys(value).length > 0 : value !== null,
+    )
+    .sort(
+    ([left], [right]) => Number(left) - Number(right),
+    );
+  if (levels.length === 0) {
+    const emptyMessage = document.createElement("p");
+    emptyMessage.textContent = "No level progression data returned.";
+    progression.append(emptyMessage);
+  }
+  for (const [level, value] of levels) {
+    const levelDetails = createDetails(`Level ${level}`, "hero-level");
+    const rows: [string, string][] = isRecord(value)
+      ? Object.entries(value).map(([key, child]): [string, string] => [
+          formatLabel(key),
+          formatApiValue(child),
+        ])
+      : [["Value", formatApiValue(value)]];
+    levelDetails.append(createDefinitionList(rows));
+    progression.append(levelDetails);
+  }
+  entry.append(progression);
+
+  return entry;
+}
+
+function renderResults(build: FeaturedBuild, heroes: Hero[]): void {
+  const buildRows = createDefinitionList([
+    ["Name", build.name],
+    ["Build ID", String(build.buildId)],
+    ["Hero ID", String(build.heroId)],
+  ]);
+  buildDetails.replaceChildren(...Array.from(buildRows.childNodes));
+
+  heroCount.textContent = `${heroes.length} heroes available. Expand a hero, then open a section for details.`;
+  heroList.replaceChildren(...heroes.map(renderHero));
 }
 
 checkButton.addEventListener("click", async () => {

@@ -1,8 +1,9 @@
 # Deadlock Planner
 
 A static TypeScript starter for a Deadlock build planner, deployed to GitHub
-Pages. It currently includes a browser-side connectivity check for the
-community Deadlock API.
+Pages. Its API panel displays a community build and expandable hero details,
+including overview, descriptions, starting stats, loadout identifiers, and
+level progression.
 
 ## Local development
 
@@ -13,9 +14,9 @@ pnpm install
 pnpm dev
 ```
 
-Use the **Check API connection** button to test browser access to the builds
-and heroes endpoints. `pnpm test:api` runs a separate Node.js smoke test, while
-`pnpm build` type-checks and builds the static site into `dist/`.
+Use the **Check API connection** button to fetch and display data from the
+builds and heroes endpoints. `pnpm test:api` runs a separate Node.js smoke
+test, while `pnpm build` type-checks and builds the static site into `dist/`.
 
 ## GitHub Pages deployment
 

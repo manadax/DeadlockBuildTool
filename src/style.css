@@ -82,8 +82,55 @@ button:disabled {
 }
 
 #hero-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+#hero-list details {
+  border: 1px solid #3a3f4b;
+  border-radius: 0.5rem;
+  background: #1b1e25;
+}
+
+#hero-list summary {
+  padding: 0.65rem 0.8rem;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+#hero-list .hero-section {
+  margin: 0.5rem;
+  background: #20232b;
+}
+
+#hero-list .hero-section > summary {
+  font-weight: 500;
+}
+
+#hero-list .hero-level {
+  margin: 0.4rem;
+  background: #17191f;
+}
+
+#hero-list .hero-level > summary {
+  font-size: 0.9rem;
+  font-weight: 400;
+}
+
+.hero-detail-list {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  grid-template-columns: minmax(8rem, max-content) minmax(0, 1fr);
   gap: 0.35rem 1rem;
-  padding-left: 1.25rem;
+  margin: 0.25rem 0.8rem 0.8rem;
+}
+
+.hero-detail-list dt {
+  color: #b6bdcc;
+}
+
+.hero-detail-list dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
 }
