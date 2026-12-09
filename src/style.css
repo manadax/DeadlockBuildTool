@@ -118,13 +118,13 @@ button:disabled {
   font-weight: 400;
 }
 
-#hero-list .hero-entry--untagged {
+#hero-list .hero-entry--missing-info {
   border-color: #9c3d3a;
 }
 
-#hero-list .hero-entry--untagged > summary,
-#hero-list .hero-section--untagged > summary,
-.hero-detail--untagged {
+#hero-list .hero-entry--missing-info > summary,
+#hero-list .hero-section--missing-info > summary,
+.hero-detail--missing-info {
   color: #ff817a;
 }
 

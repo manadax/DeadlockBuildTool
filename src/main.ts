@@ -85,12 +85,20 @@ function parseHeroes(payload: unknown[]): Hero[] {
       typeof value.complexity !== "number" ||
       !Array.isArray(value.tags) ||
       !value.tags.every((tag) => typeof tag === "string") ||
-      !isRecord(value.description) ||
       !isRecord(value.starting_stats) ||
       !isRecord(value.items) ||
       !isRecord(value.level_info)
     ) {
       throw new Error("The heroes endpoint returned an unexpected hero asset.");
+    }
+
+    const description = value.description;
+    if (
+      description !== undefined &&
+      description !== null &&
+      !isRecord(description)
+    ) {
+      throw new Error("A hero description was returned in an unexpected format.");
     }
 
     return {
@@ -104,7 +112,7 @@ function parseHeroes(payload: unknown[]): Hero[] {
         typeof value.player_selectable === "boolean"
           ? value.player_selectable
           : undefined,
-      description: value.description,
+      description: isRecord(description) ? description : {},
       startingStats: value.starting_stats,
       items: value.items,
       levelInfo: value.level_info,
@@ -133,8 +141,8 @@ function createDefinitionList(
     const description = document.createElement("dd");
     description.textContent = value;
     if (highlightedLabels.includes(label)) {
-      term.classList.add("hero-detail--untagged");
-      description.classList.add("hero-detail--untagged");
+      term.classList.add("hero-detail--missing-info");
+      description.classList.add("hero-detail--missing-info");
     }
     list.append(term, description);
   }
@@ -159,21 +167,58 @@ function formatLabel(value: string): string {
     .replace(/\b[a-z]/g, (letter) => letter.toUpperCase());
 }
 
+function hasDescriptionText(value: unknown): boolean {
+  if (typeof value === "string") {
+    return value.trim().length > 0;
+  }
+  if (Array.isArray(value)) {
+    return value.some(hasDescriptionText);
+  }
+  return isRecord(value) && Object.values(value).some(hasDescriptionText);
+}
+
 function renderHero(hero: Hero): HTMLDetailsElement {
   const hasTags = hero.tags.length > 0;
+  const descriptionEntries = Object.entries(hero.description).filter(
+    ([, value]) => hasDescriptionText(value),
+  );
+  const descriptionRows = descriptionEntries
+    .map(
+      ([key, value]): [string, string] => [
+        formatLabel(key),
+        formatApiValue(value),
+      ],
+    )
+  const hasDescription = descriptionRows.length > 0;
+  const missingInfo: string[] = [];
+  const highlightedLabels: string[] = [];
+  if (!hasTags) {
+    missingInfo.push("no tags");
+    highlightedLabels.push("Tags");
+  }
+  if (!hasDescription) {
+    missingInfo.push("no description");
+    highlightedLabels.push("Description");
+  }
+  const hasMissingInfo = missingInfo.length > 0;
   const entry = createDetails(
-    `${hero.name} (ID ${hero.id})${hasTags ? "" : " — no tags"}`,
-    hasTags ? "hero-entry" : "hero-entry hero-entry--untagged",
+    `${hero.name} (ID ${hero.id})${hasMissingInfo ? ` — ${missingInfo.join(" and ")}` : ""}`,
+    hasMissingInfo ? "hero-entry hero-entry--missing-info" : "hero-entry",
   );
 
   const overview = createDetails(
     "Overview",
-    hasTags ? "hero-section" : "hero-section hero-section--untagged",
+    hasMissingInfo
+      ? "hero-section hero-section--missing-info"
+      : "hero-section",
   );
   const overviewRows: [string, string][] = [
     ["Complexity", String(hero.complexity)],
     ["Tags", hero.tags.length > 0 ? hero.tags.join(", ") : "None"],
   ];
+  if (!hasDescription) {
+    overviewRows.push(["Description", "None"]);
+  }
   if (hero.heroType) {
     overviewRows.push(["Hero type", hero.heroType]);
   }
@@ -186,18 +231,17 @@ function renderHero(hero: Hero): HTMLDetailsElement {
       hero.playerSelectable ? "Yes" : "No",
     ]);
   }
-  overview.append(createDefinitionList(overviewRows, hasTags ? [] : ["Tags"]));
+  overview.append(createDefinitionList(overviewRows, highlightedLabels));
   entry.append(overview);
 
   const description = createDetails("Description", "hero-section");
-  description.append(
-    createDefinitionList(
-      Object.entries(hero.description).map(([key, value]) => [
-        formatLabel(key),
-        formatApiValue(value),
-      ]),
-    ),
-  );
+  if (hasDescription) {
+    description.append(createDefinitionList(descriptionRows));
+  } else {
+    const emptyMessage = document.createElement("p");
+    emptyMessage.textContent = "No description returned.";
+    description.append(emptyMessage);
+  }
   entry.append(description);
 
   const stats = createDetails("Starting stats", "hero-section");
@@ -265,7 +309,7 @@ function renderResults(build: FeaturedBuild, heroes: Hero[]): void {
   ]);
   buildDetails.replaceChildren(...Array.from(buildRows.childNodes));
 
-  heroCount.textContent = `${heroes.length} heroes available. Red names have no overview tags. Expand a hero, then open a section for details.`;
+  heroCount.textContent = `${heroes.length} heroes available. Red names have no overview tags or description. Expand a hero, then open a section for details.`;
   heroList.replaceChildren(...heroes.map(renderHero));
 }
 
