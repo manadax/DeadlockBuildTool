@@ -8,10 +8,26 @@ Spirit/attribute scaling relationships, as well as ability properties and
 upgrades, item details by build section (with optional sections marked), and
 the ability upgrade order. Build sections show in-game item icons when the API
 provides them, with hero and ability icons shown throughout the analyzer and
-hero catalog. API currency types and deltas are shown as returned without
-assigning unverified meanings. Hover over or keyboard-focus a build, ability,
-item, or stat name to see its detailed API information. Raw build data remains
-available for inspection.
+hero catalog.
+
+The progression workspace currently plots Spirit Power against total net worth.
+It models hero boon growth, Spirit-category investment, and innate flat and
+percentage Spirit modifiers from included items. Required purchases stay in
+build order within the net-worth cap; optional items start in a separate list
+and can be dragged into, positioned within, or removed from the purchase order.
+Required items can also be skipped. The simulated inventory is capped at 12
+items. Item assets automatically identify direct upgrade components; held
+components are consumed and their prices are credited toward the upgrade. If
+all 12 slots are occupied, the timeline lets the user choose an item to remove
+for a new purchase. That slot replacement does not discount the purchase. The
+graph can be zoomed on both axes with the mouse wheel and dragged to pan; its
+zoom control resets the view.
+Other stat calculations, ability scaling and upgrade timing, and per-purchase
+impact comparisons remain planned. Active and conditional item effects are
+excluded. The 600-soul starting offset used for boon thresholds is an empirical
+inference from match data, not a published game rule. Hover over or
+keyboard-focus a build, ability, item, or stat name to see its detailed API
+information. Raw build data remains available for inspection.
 
 The hero catalog also includes descriptions, overview tags, loadout
 identifiers, and level progression. Heroes missing overview tags or descriptions
@@ -31,8 +47,9 @@ pnpm dev
 Use **Load hero data** to populate the hero selector and catalog. Build
 lookups request the latest matching version and resolve its hero ability,
 ability-order, and item assets. `pnpm test:api` runs a separate Node.js API
-smoke test, while `pnpm build` type-checks and builds the static site into
-`dist/`.
+smoke test, `node --test tests/spirit-progression.test.ts` runs the focused
+Spirit calculation tests, and `pnpm build` type-checks and builds the static
+site into `dist/`.
 
 ## GitHub Pages deployment
 

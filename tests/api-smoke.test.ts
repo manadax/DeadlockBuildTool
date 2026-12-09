@@ -188,6 +188,18 @@ test("hero ability and item assets expose properties and upgrade data", async ()
   );
 });
 
+test("item assets expose direct upgrade component class names", async () => {
+  const payload = await fetchJson("/v1/assets/items/upgrade_aoe_root");
+  assert.ok(
+    payload !== null &&
+      typeof payload === "object" &&
+      !Array.isArray(payload),
+  );
+  const item = payload as { component_items?: unknown };
+  assert.ok(Array.isArray(item.component_items));
+  assert.ok(item.component_items.includes("upgrade_containment"));
+});
+
 test("latest Paradox build exposes its ability upgrade sequence", async () => {
   const payload = await fetchJson(
     "/v1/builds?build_id=684386&only_latest=true&limit=1",

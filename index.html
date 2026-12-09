@@ -27,7 +27,7 @@
         </p>
         <div id="api-results" hidden>
           <div class="build-lookup-panel">
-            <h3 id="build-lookup-heading">Analyze a community build</h3>
+            <h3 id="build-lookup-heading">Load a community build</h3>
             <p>
               Enter a build ID to detect its hero automatically, or optionally
               select a hero to verify it. The latest build version and matching
@@ -52,7 +52,7 @@
                 />
               </label>
               <button id="build-lookup-submit" type="submit">
-                Analyze build
+                Load build
               </button>
             </form>
             <p id="build-lookup-status" role="status" aria-live="polite"></p>
@@ -75,6 +75,150 @@
               <p class="data-note tooltip-hint">
                 Hover over or keyboard-focus an underlined name for details.
               </p>
+              <section
+                id="build-progression-workspace"
+                class="progression-workspace"
+                aria-labelledby="build-progression-heading"
+              >
+                <header class="progression-workspace-header">
+                  <div>
+                    <h3 id="build-progression-heading">Build progression</h3>
+                    <p>
+                      Explore item purchases, ability upgrades, and stat changes
+                      across a soul budget.
+                    </p>
+                  </div>
+                  <label class="progression-budget-control" for="progression-soul-budget">
+                    Net worth cap (souls)
+                    <input
+                      id="progression-soul-budget"
+                      type="number"
+                      min="600"
+                      step="100"
+                    />
+                    <output id="progression-budget-output" for="progression-soul-budget">
+                      Load a build to set the cap to its full item cost
+                    </output>
+                  </label>
+                </header>
+                <p class="progression-preview-note">
+                  The Spirit Power graph uses API boon, investment, and innate
+                  item data. It counts the 600 starting souls and assumes all
+                  later net worth is spent only on this build. Active and
+                  conditional item effects are excluded; optional items start
+                  off. API-listed upgrade components are consumed and credited
+                  toward the purchase price. At 12 occupied slots, choose an
+                  item to remove; this manual replacement does not discount
+                  the new item's price.
+                </p>
+                <div class="progression-preview-grid">
+                  <section class="progression-preview-card progression-preview-card--chart">
+                    <div class="progression-chart-header">
+                      <div>
+                        <h4>Stat over net worth</h4>
+                        <p>
+                          Spirit Power is calculated in this MVP; other stats
+                          remain planned.
+                        </p>
+                      </div>
+                      <label class="progression-axis-selector" for="progression-y-axis">
+                        Y-axis
+                        <select id="progression-y-axis">
+                          <optgroup label="Hero and combat stats">
+                            <option value="spirit-power">Spirit Power</option>
+                            <option value="gun-damage">Gun Damage</option>
+                            <option value="fire-rate">Fire Rate</option>
+                            <option value="max-health">Max Health</option>
+                            <option value="bullet-resist">Bullet Resist</option>
+                            <option value="spirit-resist">Spirit Resist</option>
+                            <option value="movement-speed">Movement Speed</option>
+                            <option value="bullet-ehp">Bullet EHP</option>
+                            <option value="spirit-ehp">Spirit EHP</option>
+                          </optgroup>
+                          <option value="ability-property">Ability property</option>
+                        </select>
+                      </label>
+                      <button
+                        id="progression-zoom-reset"
+                        class="progression-zoom-reset"
+                        type="button"
+                        hidden
+                      >
+                        Reset zoom
+                      </button>
+                      <div
+                        id="progression-ability-controls"
+                        class="progression-ability-controls"
+                        hidden
+                      >
+                        <label for="progression-ability">
+                          Ability
+                          <select id="progression-ability"></select>
+                        </label>
+                        <label for="progression-ability-property">
+                          Property
+                          <select id="progression-ability-property"></select>
+                        </label>
+                      </div>
+                    </div>
+                    <p>
+                      Spirit Power needs hero boon growth, flat item bonuses,
+                      and percentage increases. Scroll over the graph to zoom
+                      both axes, then drag to pan. Page scrolling remains
+                      unchanged outside the graph.
+                    </p>
+                    <div class="progression-chart-layout">
+                      <span
+                        id="progression-y-axis-label"
+                        class="progression-y-axis-label"
+                      >Spirit Power</span>
+                      <div
+                        id="progression-chart"
+                        class="progression-chart-placeholder"
+                        aria-live="polite"
+                      >
+                        Spirit Power progression will appear here
+                      </div>
+                      <span class="progression-x-axis-label">Souls (net worth)</span>
+                    </div>
+                  </section>
+                  <section class="progression-preview-card progression-preview-card--timeline">
+                    <h4>Purchase timeline</h4>
+                    <p>
+                      Skip required items, add optional items, or reorder
+                      optional purchases. API-listed upgrade components are
+                      replaced automatically; when all 12 slots are full,
+                      choose an item to remove.
+                    </p>
+                    <div
+                      id="progression-purchase-timeline"
+                      class="progression-timeline-viewport"
+                      role="region"
+                      aria-label="Purchase timeline in build order"
+                    ></div>
+                  </section>
+                  <section class="progression-preview-card">
+                    <h4>Ability upgrade timing</h4>
+                    <p>
+                      Show ability upgrades between item purchases as the build
+                      spends souls.
+                    </p>
+                    <div class="progression-card-placeholder">
+                      Purchase timeline will appear here
+                    </div>
+                  </section>
+                  <section class="progression-preview-card">
+                    <h4>Per-item stat impact</h4>
+                    <p>
+                      Compare stat values before and after each purchase,
+                      including gun damage and fire rate.
+                    </p>
+                    <div class="progression-card-placeholder">
+                      Item-by-item changes will appear here
+                    </div>
+                  </section>
+                </div>
+              </section>
               <div class="build-analysis-grid">
                 <section class="analysis-panel" aria-labelledby="hero-analysis-heading">
                   <h4 id="hero-analysis-heading">Hero data</h4>

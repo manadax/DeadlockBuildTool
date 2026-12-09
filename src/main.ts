@@ -1,4 +1,13 @@
 import "./style.css";
+import {
+  calculateSpiritProgression,
+  innateSpiritModifiersFromAsset,
+  MAX_ITEM_SLOTS,
+  planSpiritPurchases,
+  STARTING_SOULS,
+  type SpiritProgressionRules,
+  type SpiritPurchase,
+} from "./spirit-progression";
 
 const apiBaseUrl = "https://api.deadlock-api.com";
 const heroStatLabels: Record<string, string> = {
@@ -29,6 +38,34 @@ const buildLookupHero = requireElement<HTMLSelectElement>("#build-lookup-hero");
 const buildLookupId = requireElement<HTMLInputElement>("#build-lookup-id");
 const buildLookupSubmit =
   requireElement<HTMLButtonElement>("#build-lookup-submit");
+const progressionBudget = requireElement<HTMLInputElement>(
+  "#progression-soul-budget",
+);
+const progressionBudgetOutput = requireElement<HTMLOutputElement>(
+  "#progression-budget-output",
+);
+const progressionYAxis = requireElement<HTMLSelectElement>(
+  "#progression-y-axis",
+);
+const progressionYAxisLabel = requireElement<HTMLSpanElement>(
+  "#progression-y-axis-label",
+);
+const progressionAbilityControls = requireElement<HTMLDivElement>(
+  "#progression-ability-controls",
+);
+const progressionAbility = requireElement<HTMLSelectElement>(
+  "#progression-ability",
+);
+const progressionAbilityProperty = requireElement<HTMLSelectElement>(
+  "#progression-ability-property",
+);
+const progressionPurchaseTimeline = requireElement<HTMLDivElement>(
+  "#progression-purchase-timeline",
+);
+const progressionChart = requireElement<HTMLDivElement>("#progression-chart");
+const progressionZoomReset = requireElement<HTMLButtonElement>(
+  "#progression-zoom-reset",
+);
 const buildLookupStatus =
   requireElement<HTMLParagraphElement>("#build-lookup-status");
 const buildLookupResult =
@@ -99,18 +136,88 @@ type Hero = {
   startingStats: Record<string, unknown>;
   scalingStats: Record<string, unknown>;
   standardLevelUpUpgrades: Record<string, unknown>;
+  costBonuses: Record<string, unknown>;
   items: Record<string, unknown>;
   images: Record<string, unknown>;
   levelInfo: Record<string, unknown>;
 };
 
+type ProgressionTimelinePurchase = Omit<SpiritPurchase, "price"> & {
+  assetId: number;
+  sectionName: string;
+  annotation: string | null;
+  optional: boolean;
+  asset: GameAsset | null;
+  cost: number | undefined;
+  modifierError: string | null;
+};
+
+type PurchaseDropLocation = {
+  destination: "purchase-order" | "optional-items";
+  list: HTMLOListElement;
+  position: number;
+  targetStep: HTMLLIElement | null;
+  side: "before" | "after" | null;
+};
+
+type PurchasePointerDrag = {
+  purchaseId: string;
+  pointerId: number;
+  startX: number;
+  startY: number;
+  active: boolean;
+};
+
 let availableHeroes: Hero[] = [];
 let heroSelectionWasAutoDetected = false;
 const gameAssetCache = new Map<string, GameAsset | null>();
+let progressionAbilityAssets = new Map<string, GameAsset>();
+let currentSpiritRules: SpiritProgressionRules | null = null;
+let currentSpiritRulesError: string | null = null;
+let currentProgressionPurchases: ProgressionTimelinePurchase[] = [];
+let currentProgressionOrder: string[] = [];
+let currentCapacityBlockedPurchaseIds = new Set<string>();
+let currentPurchasePointerDrag: PurchasePointerDrag | null = null;
+let progressionBudgetWasCustomized = false;
+const soulCostByItemTier: Record<number, number> = {
+  1: 800,
+  2: 1600,
+  3: 3200,
+  4: 6400,
+};
+let progressionZoomX = 1;
+let progressionZoomCenterX = 0.5;
+let progressionZoomY = 1;
+let progressionZoomCenterY = 0.5;
+let progressionPanDrag: {
+  pointerId: number;
+  startX: number;
+  startY: number;
+  startMinSouls: number;
+  startMinPower: number;
+  minSouls: number;
+  maxSouls: number;
+  minPower: number;
+  maxPower: number;
+  soulsRange: number;
+  powerRange: number;
+  plotWidth: number;
+  plotHeight: number;
+} | null = null;
 let tooltipId = 0;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function getNumericValue(value: unknown): number | undefined {
+  const parsed =
+    typeof value === "number"
+      ? value
+      : typeof value === "string"
+        ? Number.parseFloat(value)
+        : Number.NaN;
+  return Number.isFinite(parsed) ? parsed : undefined;
 }
 
 async function fetchArray(path: string): Promise<unknown[]> {
@@ -349,11 +456,75 @@ function parseHeroes(payload: unknown[]): Hero[] {
       standardLevelUpUpgrades: isRecord(value.standard_level_up_upgrades)
         ? value.standard_level_up_upgrades
         : {},
+      costBonuses: isRecord(value.cost_bonuses) ? value.cost_bonuses : {},
       items: value.items,
       images: isRecord(value.images) ? value.images : {},
       levelInfo: value.level_info,
     };
   });
+}
+
+function getHeroSpiritRules(
+  hero: Hero,
+): { rules: SpiritProgressionRules; error?: never } | { rules?: never; error: string } {
+  const spiritPowerPerBoon = getNumericValue(
+    hero.standardLevelUpUpgrades.MODIFIER_VALUE_TECH_POWER,
+  );
+  if (spiritPowerPerBoon === undefined) {
+    return {
+      error: "The hero API data has no numeric per-boon Spirit Power value.",
+    };
+  }
+
+  const boonThresholds: number[] = [];
+  for (const level of Object.values(hero.levelInfo)) {
+    if (!isRecord(level) || level.use_standard_upgrade !== true) {
+      continue;
+    }
+    const requiredGold = getNumericValue(level.required_gold);
+    if (requiredGold === undefined) {
+      return {
+        error: "A hero boon is missing its required soul threshold.",
+      };
+    }
+    boonThresholds.push(requiredGold + STARTING_SOULS);
+  }
+  if (boonThresholds.length === 0) {
+    return { error: "The hero API data has no standard stat-boon levels." };
+  }
+
+  const spiritTiers = hero.costBonuses.spirit;
+  if (!Array.isArray(spiritTiers) || spiritTiers.length === 0) {
+    return {
+      error: "The hero API data has no Spirit investment thresholds.",
+    };
+  }
+  const spiritInvestmentTiers: SpiritProgressionRules["spiritInvestmentTiers"] =
+    [];
+  for (const tier of spiritTiers) {
+    if (!isRecord(tier)) {
+      return { error: "A Spirit investment tier has an invalid format." };
+    }
+    const souls = getNumericValue(tier.gold_threshold);
+    const bonus = getNumericValue(tier.bonus);
+    if (souls === undefined || bonus === undefined) {
+      return {
+        error: "A Spirit investment tier is missing its threshold or bonus.",
+      };
+    }
+    spiritInvestmentTiers.push({ souls, bonus });
+  }
+
+  return {
+    rules: {
+      startingSouls: STARTING_SOULS,
+      spiritPowerPerBoon,
+      boonThresholds: boonThresholds.sort((a, b) => a - b),
+      spiritInvestmentTiers: spiritInvestmentTiers.sort(
+        (a, b) => a.souls - b.souls,
+      ),
+    },
+  };
 }
 
 function createDetails(label: string, className: string): HTMLDetailsElement {
@@ -920,6 +1091,45 @@ function getPropertyRows(properties: unknown): [string, string][] {
   });
 }
 
+function getNumericAbilityProperties(
+  asset: GameAsset,
+): { key: string; label: string }[] {
+  if (!isRecord(asset.raw.properties)) {
+    return [];
+  }
+
+  return Object.entries(asset.raw.properties).flatMap(([key, value]) => {
+    if (!isRecord(value)) {
+      return [];
+    }
+
+    const rawValue = value.value;
+    const hasNumericValue =
+      typeof rawValue === "number"
+        ? Number.isFinite(rawValue)
+        : typeof rawValue === "string" &&
+          rawValue.trim().length > 0 &&
+          Number.isFinite(Number.parseFloat(rawValue));
+    const hasScalingFunction = isRecord(value.scale_function);
+    if (
+      (!hasNumericValue || !hasUsefulPropertyValue(rawValue)) &&
+      !hasScalingFunction
+    ) {
+      return [];
+    }
+
+    return [
+      {
+        key,
+        label:
+          typeof value.label === "string" && value.label.trim()
+            ? value.label
+            : formatLabel(key),
+      },
+    ];
+  });
+}
+
 function renderAssetMetadata(
   asset: GameAsset,
   kind: "ability" | "item",
@@ -1358,6 +1568,1254 @@ function renderBuildSections(
   buildLookupSections.replaceChildren(...sectionElements);
 }
 
+function updateProgressionBudgetDefault(): void {
+  if (progressionBudgetWasCustomized) {
+    return;
+  }
+
+  const purchasesById = new Map(
+    currentProgressionPurchases.map((purchase) => [purchase.id, purchase]),
+  );
+  const purchases = currentProgressionOrder
+    .map((purchaseId) => purchasesById.get(purchaseId))
+    .filter(
+      (purchase): purchase is ProgressionTimelinePurchase =>
+        purchase !== undefined,
+    );
+  const purchaseWithoutCost = purchases.find(
+    (purchase) =>
+      purchase.included &&
+      (purchase.cost === undefined ||
+        !Number.isSafeInteger(purchase.cost) ||
+        purchase.cost <= 0),
+  );
+  if (purchaseWithoutCost) {
+    progressionBudget.value = "";
+    progressionBudgetOutput.value =
+      `Full build price unavailable: ${purchaseWithoutCost.name} has no supported tier cost. Enter a cap manually.`;
+    return;
+  }
+
+  const plan = planSpiritPurchases(
+    purchases.map(toSpiritPurchase),
+    Number.MAX_SAFE_INTEGER,
+  );
+  const netWorthCap = Math.max(STARTING_SOULS, plan.totalCost);
+  progressionBudget.value = String(netWorthCap);
+  progressionBudgetOutput.value =
+    `Full build price: ${netWorthCap.toLocaleString("en-US")} net worth (after upgrade discounts)`;
+}
+
+function toSpiritPurchase(
+  purchase: ProgressionTimelinePurchase,
+): SpiritPurchase {
+  return {
+    id: purchase.id,
+    name: purchase.name,
+    className: purchase.asset?.className ?? null,
+    componentItemClassNames: purchase.componentItemClassNames,
+    price: purchase.cost ?? 0,
+    itemSlotType: purchase.itemSlotType,
+    flatSpiritPower: purchase.flatSpiritPower,
+    percentSpiritPower: purchase.percentSpiritPower,
+    included: purchase.included,
+    replaceItemId: purchase.replaceItemId,
+  };
+}
+
+function getMatchingComponentPurchases(
+  purchase: ProgressionTimelinePurchase,
+  inventory: readonly ProgressionTimelinePurchase[],
+): ProgressionTimelinePurchase[] {
+  const matched: ProgressionTimelinePurchase[] = [];
+  for (const componentClassName of purchase.componentItemClassNames ?? []) {
+    const component = inventory.find(
+      (item) =>
+        item.asset?.className === componentClassName &&
+        !matched.some((candidate) => candidate.id === item.id),
+    );
+    if (component) {
+      matched.push(component);
+    }
+  }
+  return matched;
+}
+
+function reconcilePurchaseReplacements(): void {
+  const purchasesById = new Map(
+    currentProgressionPurchases.map((purchase) => [purchase.id, purchase]),
+  );
+  for (const purchaseId of currentProgressionOrder) {
+    const purchase = purchasesById.get(purchaseId);
+    if (!purchase?.included) {
+      continue;
+    }
+
+    const inventory = getInventoryBeforePurchase(purchaseId);
+    const componentPurchases = getMatchingComponentPurchases(
+      purchase,
+      inventory,
+    );
+    const componentIds = new Set(
+      componentPurchases.map((component) => component.id),
+    );
+    const replaceablePurchases = inventory.filter(
+      (item) => !componentIds.has(item.id),
+    );
+    const requiresManualReplacement =
+      replaceablePurchases.length >= MAX_ITEM_SLOTS;
+    if (
+      purchase.replaceItemId &&
+      (!requiresManualReplacement ||
+        !replaceablePurchases.some((item) => item.id === purchase.replaceItemId))
+    ) {
+      purchase.replaceItemId = null;
+    }
+  }
+
+  const orderedPurchases = currentProgressionOrder
+    .map((purchaseId) => purchasesById.get(purchaseId))
+    .filter(
+      (purchase): purchase is ProgressionTimelinePurchase =>
+        purchase !== undefined,
+    );
+  if (
+    orderedPurchases.some(
+      (purchase) =>
+        purchase.included &&
+        (!Number.isSafeInteger(purchase.cost) || (purchase.cost ?? 0) <= 0),
+    )
+  ) {
+    currentCapacityBlockedPurchaseIds = new Set();
+    return;
+  }
+  const plan = planSpiritPurchases(
+    orderedPurchases.map(toSpiritPurchase),
+  );
+  currentCapacityBlockedPurchaseIds = new Set(plan.blockedPurchaseIds);
+}
+
+function getInventoryBeforePurchase(
+  purchaseId: string,
+): ProgressionTimelinePurchase[] {
+  const purchaseIndex = currentProgressionOrder.indexOf(purchaseId);
+  if (purchaseIndex < 0) {
+    return [];
+  }
+  const purchasesById = new Map(
+    currentProgressionPurchases.map((purchase) => [purchase.id, purchase]),
+  );
+  const purchases = currentProgressionOrder
+    .slice(0, purchaseIndex)
+    .map((currentId) => purchasesById.get(currentId))
+    .filter(
+      (purchase): purchase is ProgressionTimelinePurchase =>
+        purchase !== undefined,
+    );
+  if (
+    purchases.some(
+      (purchase) =>
+        purchase.included &&
+        (!Number.isSafeInteger(purchase.cost) || (purchase.cost ?? 0) <= 0),
+    )
+  ) {
+    return [];
+  }
+  const plan = planSpiritPurchases(purchases.map(toSpiritPurchase));
+  const inventory = new Map<string, ProgressionTimelinePurchase>();
+  for (const step of plan.purchases) {
+    for (const replacedId of step.replacedPurchaseIds) {
+      inventory.delete(replacedId);
+    }
+    const purchase = purchasesById.get(step.purchase.id);
+    if (purchase) {
+      inventory.set(purchase.id, purchase);
+    }
+  }
+  return Array.from(inventory.values());
+}
+
+function updateOptionalPurchaseOrder(
+  purchaseId: string,
+  included: boolean,
+  position?: number,
+): void {
+  const purchase = currentProgressionPurchases.find(
+    (candidate) => candidate.id === purchaseId,
+  );
+  if (!purchase?.optional) {
+    return;
+  }
+
+  const previousPosition = currentProgressionOrder.indexOf(purchaseId);
+  if (previousPosition >= 0) {
+    currentProgressionOrder.splice(previousPosition, 1);
+  }
+
+  purchase.included = included;
+  if (included) {
+    let insertAt = position ?? currentProgressionOrder.length;
+    if (
+      position !== undefined &&
+      previousPosition >= 0 &&
+      previousPosition < position
+    ) {
+      insertAt -= 1;
+    }
+    insertAt = Math.max(0, Math.min(insertAt, currentProgressionOrder.length));
+    currentProgressionOrder.splice(insertAt, 0, purchaseId);
+  }
+
+  reconcilePurchaseReplacements();
+  updateProgressionBudgetDefault();
+  renderPurchaseTimelineView();
+  renderSpiritProgressionGraph();
+}
+
+function updateRequiredPurchaseIncluded(
+  purchaseId: string,
+  included: boolean,
+): void {
+  const purchase = currentProgressionPurchases.find(
+    (candidate) => candidate.id === purchaseId,
+  );
+  if (!purchase || purchase.optional) {
+    return;
+  }
+  purchase.included = included;
+  reconcilePurchaseReplacements();
+  updateProgressionBudgetDefault();
+  renderPurchaseTimelineView();
+  renderSpiritProgressionGraph();
+}
+
+function createPurchaseTimelineStep(
+  purchase: ProgressionTimelinePurchase,
+  index: number,
+  selected: boolean,
+): HTMLLIElement {
+  const listItem = document.createElement("li");
+  listItem.className = "purchase-timeline-step";
+  listItem.dataset.purchaseId = purchase.id;
+  const capacityBlocked = currentCapacityBlockedPurchaseIds.has(purchase.id);
+  if (!selected) {
+    listItem.classList.add("purchase-timeline-step--excluded");
+  }
+  if (capacityBlocked) {
+    listItem.classList.add("purchase-timeline-step--capacity-blocked");
+  }
+  if (purchase.optional) {
+    listItem.classList.add("purchase-timeline-step--optional");
+    listItem.classList.add("purchase-timeline-step--draggable");
+  }
+
+  const stepHeader = document.createElement("div");
+  stepHeader.className = "purchase-timeline-step-header";
+  const stepNumber = document.createElement("span");
+  stepNumber.className = "purchase-timeline-step-number";
+  stepNumber.textContent = String(index + 1).padStart(2, "0");
+  stepHeader.append(stepNumber);
+  if (purchase.optional) {
+    const dragHandle = document.createElement("span");
+    dragHandle.className = "purchase-timeline-drag-handle";
+    dragHandle.textContent = "Drag";
+    dragHandle.setAttribute("aria-hidden", "true");
+    const optionalLabel = document.createElement("span");
+    optionalLabel.className = "purchase-timeline-optional-label";
+    optionalLabel.textContent = "Optional";
+    stepHeader.append(dragHandle, optionalLabel);
+  } else if (!selected) {
+    const skippedLabel = document.createElement("span");
+    skippedLabel.className = "purchase-timeline-optional-label";
+    skippedLabel.textContent = "Skipped";
+    stepHeader.append(skippedLabel);
+  }
+  if (capacityBlocked) {
+    const capacityLabel = document.createElement("span");
+    capacityLabel.className = "purchase-timeline-capacity-label";
+    capacityLabel.textContent = "Blocked · 12 slots";
+    stepHeader.append(capacityLabel);
+  }
+
+  const itemContent = document.createElement("div");
+  itemContent.className = "purchase-timeline-item";
+  if (purchase.asset) {
+    const icon = createAssetIcon(purchase.asset, "purchase-timeline-icon");
+    if (icon) {
+      itemContent.append(icon);
+    }
+    const tooltipRows: [string, string][] = [];
+    if (purchase.annotation) {
+      tooltipRows.push(["Build note", purchase.annotation]);
+    }
+    itemContent.append(
+      createHoverInfo(
+        purchase.name,
+        renderAssetContent(purchase.asset, "item", tooltipRows),
+        "build-item-tooltip",
+      ),
+    );
+  } else {
+    const unresolvedName = document.createElement("span");
+    unresolvedName.className = "unresolved-name";
+    unresolvedName.textContent = purchase.name;
+    itemContent.append(unresolvedName);
+  }
+
+  const sectionName = document.createElement("span");
+  sectionName.className = "purchase-timeline-section";
+  sectionName.textContent = purchase.sectionName;
+  sectionName.title = purchase.sectionName;
+
+  const purchaseCost = document.createElement("span");
+  purchaseCost.className = "purchase-timeline-cost";
+  const inventoryBeforePurchase = selected
+    ? getInventoryBeforePurchase(purchase.id)
+    : [];
+  const componentPurchases = getMatchingComponentPurchases(
+    purchase,
+    inventoryBeforePurchase,
+  );
+  const componentIds = new Set(
+    componentPurchases.map((component) => component.id),
+  );
+  const replaceablePurchases = inventoryBeforePurchase.filter(
+    (item) => !componentIds.has(item.id),
+  );
+  const requiresManualReplacement =
+    selected && replaceablePurchases.length >= MAX_ITEM_SLOTS;
+  const replacedPurchase = replaceablePurchases.find(
+    (candidate) => candidate.id === purchase.replaceItemId,
+  );
+  const componentCost = componentPurchases.reduce(
+    (total, component) => total + (component.cost ?? 0),
+    0,
+  );
+  const effectiveCost =
+    purchase.cost === undefined ? undefined : purchase.cost - componentCost;
+  const replacementDetails = [
+    ...(componentPurchases.length > 0
+      ? [`upgrades from ${componentPurchases.map((item) => item.name).join(" + ")}`]
+      : []),
+    ...(replacedPurchase ? [`replaces ${replacedPurchase.name}`] : []),
+  ];
+  purchaseCost.textContent =
+    purchase.asset &&
+    typeof purchase.asset.raw.item_tier === "number" &&
+    effectiveCost !== undefined
+      ? `T${purchase.asset.raw.item_tier} · ${effectiveCost.toLocaleString("en-US")} souls${replacementDetails.length > 0 ? ` (${replacementDetails.join("; ")})` : ""}`
+      : "Cost unavailable";
+
+  listItem.append(stepHeader, itemContent, sectionName, purchaseCost);
+  if (requiresManualReplacement) {
+    const replaceLabel = document.createElement("label");
+    replaceLabel.className = "purchase-timeline-replacement";
+    replaceLabel.textContent = "Replace item";
+    const replaceSelect = document.createElement("select");
+    replaceSelect.setAttribute(
+      "aria-label",
+      `Choose an inventory item to replace with ${purchase.name}`,
+    );
+    const emptyOption = document.createElement("option");
+    emptyOption.value = "";
+    emptyOption.textContent = "Choose item to remove";
+    replaceSelect.append(emptyOption);
+    for (const heldItem of replaceablePurchases) {
+      const option = document.createElement("option");
+      option.value = heldItem.id;
+      option.textContent = heldItem.name;
+      replaceSelect.append(option);
+    }
+    replaceSelect.value = replacedPurchase?.id ?? "";
+    replaceSelect.addEventListener("change", () => {
+      purchase.replaceItemId = replaceSelect.value || null;
+      reconcilePurchaseReplacements();
+      updateProgressionBudgetDefault();
+      renderPurchaseTimelineView();
+      renderSpiritProgressionGraph();
+    });
+    replaceLabel.append(replaceSelect);
+    listItem.append(replaceLabel);
+  }
+  const action = document.createElement("button");
+  action.type = "button";
+  action.className = "purchase-timeline-action";
+  action.textContent = purchase.optional
+    ? selected
+      ? "Return to optional items"
+      : "Add to purchases"
+    : selected
+      ? "Skip item"
+      : "Include item";
+  action.setAttribute(
+    "aria-label",
+    purchase.optional
+      ? `${selected ? "Remove" : "Add"} ${purchase.name} ${selected ? "from" : "to"} the purchase order`
+      : `${selected ? "Skip" : "Include"} ${purchase.name}`,
+  );
+  action.addEventListener("click", () => {
+    if (purchase.optional) {
+      updateOptionalPurchaseOrder(purchase.id, !selected);
+    } else {
+      updateRequiredPurchaseIncluded(purchase.id, !selected);
+    }
+  });
+  listItem.append(action);
+  return listItem;
+}
+
+function getPurchaseDropLocation(
+  x: number,
+  y: number,
+): PurchaseDropLocation | null {
+  const target = document.elementFromPoint(x, y);
+  if (!(target instanceof Element)) {
+    return null;
+  }
+  const list = target.closest<HTMLOListElement>(
+    ".purchase-timeline--selected, .purchase-timeline--available",
+  );
+  if (!list || !progressionPurchaseTimeline.contains(list)) {
+    return null;
+  }
+
+  if (list.classList.contains("purchase-timeline--available")) {
+    return {
+      destination: "optional-items",
+      list,
+      position: currentProgressionOrder.length,
+      targetStep: null,
+      side: null,
+    };
+  }
+
+  const targetStep = target.closest<HTMLLIElement>(
+    ".purchase-timeline-step[data-purchase-id]",
+  );
+  if (!targetStep || targetStep.parentElement !== list) {
+    return {
+      destination: "purchase-order",
+      list,
+      position: currentProgressionOrder.length,
+      targetStep: null,
+      side: null,
+    };
+  }
+
+  const targetIndex = currentProgressionOrder.indexOf(
+    targetStep.dataset.purchaseId ?? "",
+  );
+  if (targetIndex < 0) {
+    return null;
+  }
+  const bounds = targetStep.getBoundingClientRect();
+  const side = x < bounds.left + bounds.width / 2 ? "before" : "after";
+  return {
+    destination: "purchase-order",
+    list,
+    position: targetIndex + (side === "after" ? 1 : 0),
+    targetStep,
+    side,
+  };
+}
+
+function clearPurchaseDropIndicators(): void {
+  progressionPurchaseTimeline
+    .querySelectorAll(".purchase-timeline--drag-over")
+    .forEach((list) => list.classList.remove("purchase-timeline--drag-over"));
+  progressionPurchaseTimeline
+    .querySelectorAll(
+      ".purchase-timeline-step--drop-before, .purchase-timeline-step--drop-after",
+    )
+    .forEach((step) =>
+      step.classList.remove(
+        "purchase-timeline-step--drop-before",
+        "purchase-timeline-step--drop-after",
+      ),
+    );
+}
+
+function initializePurchasePointerDragging(): void {
+  progressionPurchaseTimeline.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0 || !(event.target instanceof Element)) {
+      return;
+    }
+    const handle = event.target.closest(".purchase-timeline-drag-handle");
+    const step = handle?.closest<HTMLLIElement>(
+      ".purchase-timeline-step[data-purchase-id]",
+    );
+    const purchaseId = step?.dataset.purchaseId;
+    const purchase = currentProgressionPurchases.find(
+      (candidate) => candidate.id === purchaseId,
+    );
+    if (!purchase?.optional) {
+      return;
+    }
+
+    event.preventDefault();
+    currentPurchasePointerDrag = {
+      purchaseId: purchase.id,
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      active: false,
+    };
+  });
+
+  document.addEventListener("pointermove", (event) => {
+    const drag = currentPurchasePointerDrag;
+    if (!drag || drag.pointerId !== event.pointerId) {
+      return;
+    }
+    if (
+      !drag.active &&
+      Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) < 6
+    ) {
+      return;
+    }
+    drag.active = true;
+    const sourceStep = Array.from(
+      progressionPurchaseTimeline.querySelectorAll<HTMLLIElement>(
+        ".purchase-timeline-step[data-purchase-id]",
+      ),
+    ).find((step) => step.dataset.purchaseId === drag.purchaseId);
+    sourceStep?.classList.add("purchase-timeline-step--dragging");
+
+    clearPurchaseDropIndicators();
+    const location = getPurchaseDropLocation(event.clientX, event.clientY);
+    location?.list.classList.add("purchase-timeline--drag-over");
+    if (location?.targetStep && location.side) {
+      location.targetStep.classList.add(
+        location.side === "before"
+          ? "purchase-timeline-step--drop-before"
+          : "purchase-timeline-step--drop-after",
+      );
+    }
+  });
+
+  document.addEventListener("pointerup", (event) => {
+    const drag = currentPurchasePointerDrag;
+    if (!drag || drag.pointerId !== event.pointerId) {
+      return;
+    }
+    currentPurchasePointerDrag = null;
+    const sourceStep = Array.from(
+      progressionPurchaseTimeline.querySelectorAll<HTMLLIElement>(
+        ".purchase-timeline-step[data-purchase-id]",
+      ),
+    ).find((step) => step.dataset.purchaseId === drag.purchaseId);
+    sourceStep?.classList.remove("purchase-timeline-step--dragging");
+    clearPurchaseDropIndicators();
+    if (!drag.active) {
+      return;
+    }
+
+    const purchase = currentProgressionPurchases.find(
+      (candidate) => candidate.id === drag.purchaseId,
+    );
+    const location = getPurchaseDropLocation(event.clientX, event.clientY);
+    if (!purchase?.optional || !location) {
+      return;
+    }
+    if (location.destination === "purchase-order") {
+      updateOptionalPurchaseOrder(
+        purchase.id,
+        true,
+        location.position,
+      );
+    } else if (purchase.included) {
+      updateOptionalPurchaseOrder(purchase.id, false);
+    }
+  });
+
+  document.addEventListener("pointercancel", () => {
+    const drag = currentPurchasePointerDrag;
+    currentPurchasePointerDrag = null;
+    if (drag) {
+      const sourceStep = Array.from(
+        progressionPurchaseTimeline.querySelectorAll<HTMLLIElement>(
+          ".purchase-timeline-step[data-purchase-id]",
+        ),
+      ).find((step) => step.dataset.purchaseId === drag.purchaseId);
+      sourceStep?.classList.remove("purchase-timeline-step--dragging");
+    }
+    clearPurchaseDropIndicators();
+  });
+}
+
+initializePurchasePointerDragging();
+
+function renderPurchaseTimelineView(): void {
+  const purchasesById = new Map(
+    currentProgressionPurchases.map((purchase) => [purchase.id, purchase]),
+  );
+  const purchaseOrder = currentProgressionOrder
+    .map((purchaseId) => purchasesById.get(purchaseId))
+    .filter(
+      (purchase): purchase is ProgressionTimelinePurchase =>
+        purchase !== undefined,
+    );
+  const optionalItems = currentProgressionPurchases.filter(
+    (purchase) => purchase.optional && !purchase.included,
+  );
+
+  const groups = document.createElement("div");
+  groups.className = "purchase-timeline-groups";
+
+  const purchaseGroup = document.createElement("section");
+  purchaseGroup.className = "purchase-timeline-group";
+  const purchaseHeading = document.createElement("h5");
+  purchaseHeading.textContent = "Purchase order";
+  const purchaseDescription = document.createElement("p");
+  purchaseDescription.textContent =
+    "Required items stay in build order and can be skipped. Add or position optional items; API-listed upgrade components are consumed automatically, and a manual replacement is available when all 12 slots are occupied.";
+  const purchaseList = document.createElement("ol");
+  purchaseList.className = "purchase-timeline purchase-timeline--selected";
+  purchaseList.setAttribute("aria-label", "Required and selected purchase order");
+  if (purchaseOrder.length === 0) {
+    const empty = document.createElement("li");
+    empty.className = "purchase-timeline-empty";
+    empty.textContent = "No required items in this build.";
+    purchaseList.append(empty);
+  } else {
+    purchaseOrder.forEach((purchase, index) => {
+      purchaseList.append(
+        createPurchaseTimelineStep(purchase, index, purchase.included),
+      );
+    });
+  }
+  purchaseGroup.append(purchaseHeading, purchaseDescription, purchaseList);
+
+  const optionalGroup = document.createElement("section");
+  optionalGroup.className = "purchase-timeline-group";
+  const optionalHeading = document.createElement("h5");
+  optionalHeading.textContent = "Optional items";
+  const optionalDescription = document.createElement("p");
+  optionalDescription.textContent =
+    "Drag an item into the purchase order or use its Add button. Drag selected items back here to remove them.";
+  const optionalList = document.createElement("ol");
+  optionalList.className = "purchase-timeline purchase-timeline--available";
+  optionalList.setAttribute("aria-label", "Available optional items");
+  if (optionalItems.length === 0) {
+    const empty = document.createElement("li");
+    empty.className = "purchase-timeline-empty";
+    empty.textContent = "No unselected optional items.";
+    optionalList.append(empty);
+  } else {
+    optionalItems.forEach((purchase, index) => {
+      optionalList.append(
+        createPurchaseTimelineStep(purchase, index, false),
+      );
+    });
+  }
+  optionalGroup.append(optionalHeading, optionalDescription, optionalList);
+
+  groups.append(purchaseGroup, optionalGroup);
+  progressionPurchaseTimeline.replaceChildren(groups);
+}
+
+function renderPurchaseTimeline(
+  sections: BuildSection[],
+  assets: Map<string, GameAsset | null>,
+): void {
+  const steps = sections.flatMap((section) =>
+    section.items.map((item) => ({ section, item })),
+  );
+  currentProgressionPurchases = steps.map(({ section, item }, index) => {
+    const asset = assets.get(String(item.assetId)) ?? null;
+    const modifiers = asset
+      ? innateSpiritModifiersFromAsset(asset.raw)
+      : {
+          flat: 0,
+          percent: 0,
+          error: `Item ${item.assetId} could not be resolved from the API.`,
+        };
+    const tier =
+      asset && typeof asset.raw.item_tier === "number"
+        ? asset.raw.item_tier
+        : undefined;
+    const itemSlotType =
+      asset && typeof asset.raw.item_slot_type === "string"
+        ? asset.raw.item_slot_type.toLowerCase()
+        : null;
+    return {
+      id: `${index}-${item.assetId}`,
+      name: asset ? getAssetName(asset) : `Unknown item · ID ${item.assetId}`,
+      assetId: item.assetId,
+      sectionName: section.name,
+      annotation: typeof item.annotation === "string" ? item.annotation : null,
+      optional: section.optional,
+      asset,
+      cost: tier === undefined ? undefined : soulCostByItemTier[tier],
+      itemSlotType,
+      componentItemClassNames:
+        asset && Array.isArray(asset.raw.component_items)
+          ? asset.raw.component_items.filter(
+              (component): component is string =>
+                typeof component === "string",
+            )
+          : [],
+      flatSpiritPower: modifiers.flat,
+      percentSpiritPower: modifiers.percent,
+      modifierError: modifiers.error,
+      included: !section.optional,
+    };
+  });
+  currentProgressionOrder = currentProgressionPurchases
+    .filter((purchase) => purchase.included)
+    .map((purchase) => purchase.id);
+  progressionZoomX = 1;
+  progressionZoomCenterX = 0.5;
+  progressionZoomY = 1;
+  progressionZoomCenterY = 0.5;
+  reconcilePurchaseReplacements();
+  updateProgressionBudgetDefault();
+  renderPurchaseTimelineView();
+  renderSpiritProgressionGraph();
+}
+
+function renderSpiritProgressionGraph(): void {
+  progressionChart.replaceChildren();
+  progressionZoomReset.hidden =
+    progressionZoomX <= 1.001 && progressionZoomY <= 1.001;
+  if (progressionYAxis.value !== "spirit-power") {
+    appendMessage(
+      progressionChart,
+      "Spirit Power is the only calculated Y-axis in this MVP.",
+    );
+    return;
+  }
+  if (currentSpiritRulesError) {
+    appendMessage(
+      progressionChart,
+      `Spirit Power data unavailable: ${currentSpiritRulesError}`,
+    );
+    return;
+  }
+  if (!currentSpiritRules) {
+    appendMessage(progressionChart, "Load a build to calculate Spirit Power.");
+    return;
+  }
+
+  const budget = progressionBudget.valueAsNumber;
+  if (!Number.isSafeInteger(budget) || budget < currentSpiritRules.startingSouls) {
+    appendMessage(
+      progressionChart,
+      `Enter a whole net worth of at least ${currentSpiritRules.startingSouls.toLocaleString("en-US")} souls.`,
+    );
+    return;
+  }
+
+  const purchasesById = new Map(
+    currentProgressionPurchases.map((purchase) => [purchase.id, purchase]),
+  );
+  const orderedPurchases = currentProgressionOrder
+    .map((purchaseId) => purchasesById.get(purchaseId))
+    .filter(
+      (purchase): purchase is ProgressionTimelinePurchase =>
+        purchase !== undefined,
+    );
+  const simulationPurchases: SpiritPurchase[] = [];
+  for (const purchase of orderedPurchases) {
+    if (!purchase.included) {
+      continue;
+    }
+    if (!purchase.asset) {
+      appendMessage(progressionChart, purchase.modifierError ?? `${purchase.name} is unavailable.`);
+      return;
+    }
+    if (purchase.cost === undefined) {
+      appendMessage(
+        progressionChart,
+        `Cannot calculate Spirit Power: ${purchase.name} has no supported tier cost.`,
+      );
+      return;
+    }
+    if (!["weapon", "vitality", "spirit"].includes(purchase.itemSlotType ?? "")) {
+      appendMessage(
+        progressionChart,
+        `Cannot calculate Spirit investment: ${purchase.name} has an unknown item category.`,
+      );
+      return;
+    }
+    if (purchase.modifierError) {
+      appendMessage(
+        progressionChart,
+        `Cannot calculate Spirit Power: ${purchase.name}: ${purchase.modifierError}`,
+      );
+      return;
+    }
+    simulationPurchases.push(toSpiritPurchase(purchase));
+  }
+
+  let result: ReturnType<typeof calculateSpiritProgression>;
+  try {
+    result = calculateSpiritProgression(
+      currentSpiritRules,
+      budget,
+      simulationPurchases,
+    );
+  } catch (error) {
+    appendMessage(
+      progressionChart,
+      `Spirit Power graph could not be calculated: ${error instanceof Error ? error.message : String(error)}`,
+    );
+    return;
+  }
+
+  const points = result.points;
+  const namespace = "http://www.w3.org/2000/svg";
+  const width = 800;
+  const height = 280;
+  const left = 64;
+  const right = 18;
+  const top = 14;
+  const bottom = 34;
+  const plotWidth = width - left - right;
+  const plotHeight = height - top - bottom;
+  const minSouls = currentSpiritRules.startingSouls;
+  const maxSouls = Math.max(budget, minSouls + 1);
+  const fullSoulsRange = maxSouls - minSouls;
+  const visibleSoulsRange = fullSoulsRange / progressionZoomX;
+  const visibleMinSouls =
+    minSouls +
+    (fullSoulsRange - visibleSoulsRange) * progressionZoomCenterX;
+  const visibleMaxSouls = visibleMinSouls + visibleSoulsRange;
+  const minPower = Math.min(0, ...points.map((point) => point.spiritPower));
+  const maxPower = Math.max(
+    minPower + 1,
+    ...points.map((point) => point.spiritPower),
+  );
+  const fullPowerRange = maxPower - minPower;
+  const visiblePowerRange = fullPowerRange / progressionZoomY;
+  const visibleMinPower =
+    minPower + (fullPowerRange - visiblePowerRange) * progressionZoomCenterY;
+  const visibleMaxPower = visibleMinPower + visiblePowerRange;
+  const x = (souls: number) =>
+    left +
+    ((souls - visibleMinSouls) / (visibleMaxSouls - visibleMinSouls)) *
+      plotWidth;
+  const y = (power: number) =>
+    top +
+    plotHeight -
+    ((power - visibleMinPower) /
+      (visibleMaxPower - visibleMinPower)) *
+      plotHeight;
+  const svg = document.createElementNS(namespace, "svg");
+  svg.classList.add("progression-chart-svg");
+  if (progressionPanDrag) {
+    svg.classList.add("progression-chart-svg--panning");
+  }
+  svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+  svg.setAttribute("role", "img");
+  svg.setAttribute(
+    "aria-label",
+    `Spirit Power from ${Math.round(visibleMinSouls).toLocaleString("en-US")} to ${Math.round(visibleMaxSouls).toLocaleString("en-US")} souls and ${visibleMinPower.toFixed(1)} to ${visibleMaxPower.toFixed(1)} Spirit Power. Scroll to zoom both axes; drag to pan.`,
+  );
+  svg.addEventListener(
+    "wheel",
+    (event) => {
+      event.preventDefault();
+      const bounds = svg.getBoundingClientRect();
+      if (bounds.width <= 0 || bounds.height <= 0) {
+        return;
+      }
+      const pointerX =
+        ((event.clientX - bounds.left) / bounds.width) * width;
+      const pointerY =
+        ((event.clientY - bounds.top) / bounds.height) * height;
+      const anchorFractionX = Math.max(
+        0,
+        Math.min(1, (pointerX - left) / plotWidth),
+      );
+      const anchorFractionY = Math.max(
+        0,
+        Math.min(1, (pointerY - top) / plotHeight),
+      );
+      const zoomMultiplier = event.deltaY < 0 ? 0.8 : 1.25;
+      const anchorSouls =
+        visibleMinSouls + anchorFractionX * visibleSoulsRange;
+      const nextSoulsRange = Math.max(
+        fullSoulsRange / 8,
+        Math.min(fullSoulsRange, visibleSoulsRange * zoomMultiplier),
+      );
+      const nextMinSouls = Math.max(
+        minSouls,
+        Math.min(
+          maxSouls - nextSoulsRange,
+          anchorSouls - anchorFractionX * nextSoulsRange,
+        ),
+      );
+      const anchorPower =
+        visibleMaxPower - anchorFractionY * visiblePowerRange;
+      const nextPowerRange = Math.max(
+        fullPowerRange / 8,
+        Math.min(fullPowerRange, visiblePowerRange * zoomMultiplier),
+      );
+      const nextMinPower = Math.max(
+        minPower,
+        Math.min(
+          maxPower - nextPowerRange,
+          anchorPower -
+            (1 - anchorFractionY) * nextPowerRange,
+        ),
+      );
+
+      progressionZoomX = fullSoulsRange / nextSoulsRange;
+      progressionZoomCenterX =
+        nextSoulsRange === fullSoulsRange
+          ? 0.5
+          : (nextMinSouls - minSouls) /
+            (fullSoulsRange - nextSoulsRange);
+      progressionZoomY = fullPowerRange / nextPowerRange;
+      progressionZoomCenterY =
+        nextPowerRange === fullPowerRange
+          ? 0.5
+          : (nextMinPower - minPower) / (fullPowerRange - nextPowerRange);
+      renderSpiritProgressionGraph();
+    },
+    { passive: false },
+  );
+  svg.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0 || progressionPanDrag) {
+      return;
+    }
+    const bounds = svg.getBoundingClientRect();
+    if (bounds.width <= 0 || bounds.height <= 0) {
+      return;
+    }
+    event.preventDefault();
+    progressionChart.setPointerCapture(event.pointerId);
+    progressionPanDrag = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      startMinSouls: visibleMinSouls,
+      startMinPower: visibleMinPower,
+      minSouls,
+      maxSouls,
+      minPower,
+      maxPower,
+      soulsRange: visibleSoulsRange,
+      powerRange: visiblePowerRange,
+      plotWidth: (plotWidth / width) * bounds.width,
+      plotHeight: (plotHeight / height) * bounds.height,
+    };
+    svg.classList.add("progression-chart-svg--panning");
+  });
+
+  const addElement = (
+    tagName: string,
+    attributes: Record<string, string>,
+    text?: string,
+  ): SVGElement => {
+    const element = document.createElementNS(namespace, tagName);
+    for (const [name, value] of Object.entries(attributes)) {
+      element.setAttribute(name, value);
+    }
+    if (text !== undefined) {
+      element.textContent = text;
+    }
+    svg.append(element);
+    return element;
+  };
+  const definitions = document.createElementNS(namespace, "defs");
+  const clipPath = document.createElementNS(namespace, "clipPath");
+  clipPath.setAttribute("id", "progression-chart-plot-clip");
+  const clipRect = document.createElementNS(namespace, "rect");
+  clipRect.setAttribute("x", String(left));
+  clipRect.setAttribute("y", String(top));
+  clipRect.setAttribute("width", String(plotWidth));
+  clipRect.setAttribute("height", String(plotHeight));
+  clipPath.append(clipRect);
+  definitions.append(clipPath);
+  svg.append(definitions);
+
+  for (let index = 0; index <= 4; index += 1) {
+    const power =
+      visibleMinPower + ((visibleMaxPower - visibleMinPower) * index) / 4;
+    const yPosition = y(power);
+    addElement(
+      "line",
+      {
+        x1: String(left),
+        x2: String(width - right),
+        y1: String(yPosition),
+        y2: String(yPosition),
+        class: "progression-chart-gridline",
+      },
+    );
+    addElement(
+      "text",
+      {
+        x: String(left - 8),
+        y: String(yPosition + 4),
+        "text-anchor": "end",
+        class: "progression-chart-tick",
+      },
+      power.toFixed(1),
+    );
+  }
+
+  const xTickSteps = visibleMaxSouls === visibleMinSouls ? 0 : 4;
+  for (let index = 0; index <= xTickSteps; index += 1) {
+    const souls =
+      xTickSteps === 0
+        ? visibleMinSouls
+        : visibleMinSouls +
+          ((visibleMaxSouls - visibleMinSouls) * index) / xTickSteps;
+    const xPosition = x(souls);
+    addElement(
+      "line",
+      {
+        x1: String(xPosition),
+        x2: String(xPosition),
+        y1: String(top),
+        y2: String(top + plotHeight),
+        class: "progression-chart-gridline",
+      },
+    );
+    addElement(
+      "text",
+      {
+        x: String(xPosition),
+        y: String(height - 8),
+        "text-anchor": "middle",
+        class: "progression-chart-tick",
+      },
+      Math.round(souls).toLocaleString("en-US"),
+    );
+  }
+
+  const firstPoint = points[0];
+  if (firstPoint) {
+    let pathData = `M ${x(firstPoint.souls)} ${y(firstPoint.spiritPower)}`;
+    for (const point of points.slice(1)) {
+      pathData += ` H ${x(point.souls)} V ${y(point.spiritPower)}`;
+    }
+    addElement("path", {
+      d: pathData,
+      class: "progression-chart-line",
+      "clip-path": "url(#progression-chart-plot-clip)",
+    });
+  }
+
+  let previousBoons = 0;
+  for (const point of points) {
+    const hasBoonEvent = point.boons > previousBoons;
+    const hasItemEvent = point.purchases.length > 0;
+    const bothEvents = hasBoonEvent && hasItemEvent;
+    const markerEvents: ("item" | "boon" | "neutral")[] = [
+      ...(hasItemEvent ? ["item" as const] : []),
+      ...(hasBoonEvent ? ["boon" as const] : []),
+    ];
+    if (markerEvents.length === 0) {
+      markerEvents.push("neutral");
+    }
+
+    const tooltip = [
+      `${point.souls.toLocaleString("en-US")} net worth`,
+      `${point.spiritPower.toFixed(1)} Spirit Power`,
+      `${point.boons} boon${point.boons === 1 ? "" : "s"}`,
+      `${point.spiritInvestment} Spirit investment`,
+      `${point.flatItemSpiritPower} flat item Spirit`,
+      `${point.percentItemSpiritPower}% item Spirit modifier`,
+      `${point.itemSlots}/${MAX_ITEM_SLOTS} item slots`,
+      ...(point.purchases.length > 0
+        ? [`Purchased: ${point.purchases.join(", ")}`]
+        : []),
+    ].join(" · ");
+    for (const event of markerEvents) {
+      const offset = bothEvents ? (event === "item" ? -4 : 4) : 0;
+      const marker =
+        event === "item"
+          ? addElement("rect", {
+              x: String(x(point.souls) + offset - 3.5),
+              y: String(y(point.spiritPower) - 3.5),
+              width: "7",
+              height: "7",
+              class: "progression-chart-point progression-chart-point--item",
+              "clip-path": "url(#progression-chart-plot-clip)",
+            })
+          : addElement("circle", {
+              cx: String(x(point.souls) + offset),
+              cy: String(y(point.spiritPower)),
+              r: "3.5",
+              class: `progression-chart-point progression-chart-point--${event}`,
+              "clip-path": "url(#progression-chart-plot-clip)",
+            });
+      const title = document.createElementNS(namespace, "title");
+      title.textContent = tooltip;
+      marker.append(title);
+    }
+    previousBoons = point.boons;
+  }
+
+  const legend = document.createElement("div");
+  legend.className = "progression-chart-legend";
+  legend.setAttribute("role", "group");
+  legend.setAttribute("aria-label", "Graph event legend");
+  for (const [event, label] of [
+    ["item", "Item purchase"],
+    ["boon", "Boon"],
+  ] as const) {
+    const entry = document.createElement("span");
+    entry.className = "progression-chart-legend-entry";
+    const icon = document.createElement("span");
+    icon.className = `progression-chart-legend-icon progression-chart-legend-icon--${event}`;
+    icon.setAttribute("aria-hidden", "true");
+    const text = document.createElement("span");
+    text.textContent = label;
+    entry.append(icon, text);
+    legend.append(entry);
+  }
+  progressionChart.append(svg, legend);
+  if (result.itemLimitReachedAt) {
+    appendMessage(
+      progressionChart,
+      `12-item limit reached before ${result.itemLimitReachedAt}. Skip an item or replace one already held to continue.`,
+      "progression-capacity-warning",
+    );
+  }
+  progressionZoomReset.hidden =
+    progressionZoomX <= 1.001 && progressionZoomY <= 1.001;
+}
+
+document.addEventListener("pointermove", (event) => {
+  const drag = progressionPanDrag;
+  if (!drag || drag.pointerId !== event.pointerId) {
+    return;
+  }
+  event.preventDefault();
+  const soulsDelta =
+    ((event.clientX - drag.startX) / drag.plotWidth) * drag.soulsRange;
+  const powerDelta =
+    ((event.clientY - drag.startY) / drag.plotHeight) * drag.powerRange;
+  const nextMinSouls = Math.max(
+    drag.minSouls,
+    Math.min(
+      drag.maxSouls - drag.soulsRange,
+      drag.startMinSouls - soulsDelta,
+    ),
+  );
+  const nextMinPower = Math.max(
+    drag.minPower,
+    Math.min(
+      drag.maxPower - drag.powerRange,
+      drag.startMinPower + powerDelta,
+    ),
+  );
+  const fullSoulsRange = drag.maxSouls - drag.minSouls;
+  const fullPowerRange = drag.maxPower - drag.minPower;
+  progressionZoomX = fullSoulsRange / drag.soulsRange;
+  progressionZoomCenterX =
+    drag.soulsRange === fullSoulsRange
+      ? 0.5
+      : (nextMinSouls - drag.minSouls) /
+        (fullSoulsRange - drag.soulsRange);
+  progressionZoomY = fullPowerRange / drag.powerRange;
+  progressionZoomCenterY =
+    drag.powerRange === fullPowerRange
+      ? 0.5
+      : (nextMinPower - drag.minPower) /
+        (fullPowerRange - drag.powerRange);
+  renderSpiritProgressionGraph();
+});
+
+function finishProgressionPan(event: PointerEvent): void {
+  if (progressionPanDrag?.pointerId !== event.pointerId) {
+    return;
+  }
+  progressionPanDrag = null;
+  renderSpiritProgressionGraph();
+}
+
+document.addEventListener("pointerup", finishProgressionPan);
+document.addEventListener("pointercancel", finishProgressionPan);
+
+function updateProgressionYAxisLabel(): void {
+  const selectedAxis = progressionYAxis.selectedOptions[0];
+  if (!selectedAxis) {
+    return;
+  }
+  if (selectedAxis.value !== "ability-property") {
+    progressionYAxisLabel.textContent = selectedAxis.label;
+    return;
+  }
+
+  const asset = progressionAbilityAssets.get(progressionAbility.value);
+  const property = progressionAbilityProperty.selectedOptions[0];
+  progressionYAxisLabel.textContent =
+    asset && property?.value
+      ? `${asset.name}: ${property.label}`
+      : "Ability property";
+}
+
+function populateProgressionAbilityProperties(): void {
+  const asset = progressionAbilityAssets.get(progressionAbility.value);
+  const propertyOptions = asset ? getNumericAbilityProperties(asset) : [];
+  if (propertyOptions.length === 0) {
+    const emptyOption = document.createElement("option");
+    emptyOption.textContent = "No numeric properties available";
+    emptyOption.disabled = true;
+    emptyOption.selected = true;
+    progressionAbilityProperty.replaceChildren(emptyOption);
+    updateProgressionYAxisLabel();
+    return;
+  }
+
+  progressionAbilityProperty.replaceChildren(
+    ...propertyOptions.map(({ key, label }) => {
+      const option = document.createElement("option");
+      option.value = key;
+      option.textContent = label;
+      return option;
+    }),
+  );
+  updateProgressionYAxisLabel();
+}
+
+function populateProgressionAbilityOptions(
+  hero: Hero,
+  assets: Map<string, GameAsset | null>,
+): void {
+  progressionAbilityAssets = new Map();
+  const options: HTMLOptionElement[] = [];
+  for (const [slot, identifier] of Object.entries(hero.items)) {
+    if (
+      !/^(ability_innate\d+|signature\d+)$/.test(slot) ||
+      typeof identifier !== "string"
+    ) {
+      continue;
+    }
+
+    const asset = assets.get(identifier);
+    if (!asset) {
+      continue;
+    }
+    const value = asset.className ?? identifier;
+    if (progressionAbilityAssets.has(value)) {
+      continue;
+    }
+    progressionAbilityAssets.set(value, asset);
+    const option = document.createElement("option");
+    option.value = value;
+    option.textContent = asset.name;
+    options.push(option);
+  }
+
+  if (options.length === 0) {
+    const emptyOption = document.createElement("option");
+    emptyOption.textContent = "No ability data available";
+    emptyOption.disabled = true;
+    emptyOption.selected = true;
+    progressionAbility.replaceChildren(emptyOption);
+  } else {
+    progressionAbility.replaceChildren(...options);
+  }
+  populateProgressionAbilityProperties();
+}
+
 function renderAbilityOrder(
   steps: AbilityOrderStep[],
   assets: Map<string, GameAsset | null>,
@@ -1430,6 +2888,7 @@ function renderBuildLookup(
   hero: Hero,
   assets: Map<string, GameAsset | null>,
 ): void {
+  progressionBudgetWasCustomized = false;
   buildLookupName.textContent = build.name;
   const summaryEntries: [string, string][] = [
     ["Build ID", String(build.buildId)],
@@ -1489,8 +2948,13 @@ function renderBuildLookup(
     buildLookupNameTooltip.replaceChildren(createDefinitionList(verboseEntries));
   }
 
+  const spiritRules = getHeroSpiritRules(hero);
+  currentSpiritRules = spiritRules.rules ?? null;
+  currentSpiritRulesError = spiritRules.error ?? null;
   renderHeroAnalysis(hero, assets);
+  populateProgressionAbilityOptions(hero, assets);
   renderBuildSections(build.sections, assets);
+  renderPurchaseTimeline(build.sections, assets);
   renderAbilityOrder(build.abilityOrder, assets);
   buildLookupRaw.textContent = JSON.stringify(build.payload, null, 2);
   buildLookupResult.hidden = false;
@@ -1534,6 +2998,40 @@ buildLookupId.addEventListener("input", () => {
 buildLookupHero.addEventListener("change", () => {
   heroSelectionWasAutoDetected = false;
 });
+
+progressionBudget.addEventListener("input", () => {
+  progressionBudgetWasCustomized = true;
+  const budget = progressionBudget.valueAsNumber;
+  progressionBudgetOutput.value =
+    Number.isSafeInteger(budget) && budget >= STARTING_SOULS
+      ? `Scenario cap: ${budget.toLocaleString("en-US")} net worth`
+      : `Enter a whole net worth of at least ${STARTING_SOULS.toLocaleString("en-US")} souls.`;
+  renderSpiritProgressionGraph();
+});
+
+progressionYAxis.addEventListener("change", () => {
+  progressionAbilityControls.hidden =
+    progressionYAxis.value !== "ability-property";
+  updateProgressionYAxisLabel();
+  renderSpiritProgressionGraph();
+});
+
+progressionZoomReset.addEventListener("click", () => {
+  progressionZoomX = 1;
+  progressionZoomCenterX = 0.5;
+  progressionZoomY = 1;
+  progressionZoomCenterY = 0.5;
+  renderSpiritProgressionGraph();
+});
+
+progressionAbility.addEventListener(
+  "change",
+  populateProgressionAbilityProperties,
+);
+progressionAbilityProperty.addEventListener(
+  "change",
+  updateProgressionYAxisLabel,
+);
 
 buildLookupForm.addEventListener("submit", async (event) => {
   event.preventDefault();
