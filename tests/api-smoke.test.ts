@@ -22,11 +22,13 @@ test("community builds endpoint returns a build with numeric identifiers", async
     hero_build?: {
       hero_build_id?: unknown;
       hero_id?: unknown;
+      name?: unknown;
     };
   };
 
   assert.equal(typeof firstBuild.hero_build?.hero_build_id, "number");
   assert.equal(typeof firstBuild.hero_build?.hero_id, "number");
+  assert.equal(typeof firstBuild.hero_build?.name, "string");
 });
 
 test("heroes assets endpoint returns named heroes with numeric IDs", async () => {
