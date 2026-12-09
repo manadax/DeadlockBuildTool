@@ -65,19 +65,127 @@ button:disabled {
   margin-bottom: 0.5rem;
 }
 
-#build-details {
-  display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: 0.4rem 1rem;
-  margin: 0;
+.build-lookup-panel {
+  margin-bottom: 1.5rem;
+  padding: 1rem;
+  border: 1px solid #3a3f4b;
+  border-radius: 0.5rem;
+  background: #1b1e25;
 }
 
-#build-details dt {
+.build-lookup-panel h3 {
+  margin-top: 0;
+}
+
+.build-lookup-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  align-items: end;
+  gap: 0.8rem;
+}
+
+.build-lookup-form label {
+  display: grid;
+  gap: 0.35rem;
   color: #b6bdcc;
 }
 
-#build-details dd {
+.build-lookup-form input,
+.build-lookup-form select {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 0.55rem 0.65rem;
+  border: 1px solid #555c6b;
+  border-radius: 0.4rem;
+  color: #e8eaf0;
+  background: #17191f;
+  font: inherit;
+}
+
+#build-lookup-status[data-state="success"] {
+  color: #9de2b2;
+}
+
+#build-lookup-status[data-state="error"] {
+  color: #ffaaa4;
+  overflow-wrap: anywhere;
+}
+
+#build-lookup-description {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+#build-lookup-result h5 {
+  margin-bottom: 0.5rem;
+}
+
+.build-item-sections {
+  display: grid;
+  gap: 0.45rem;
+}
+
+.build-item-section {
+  border: 1px solid #3a3f4b;
+  border-radius: 0.4rem;
+  background: #20232b;
+}
+
+.build-item-section > summary {
+  padding: 0.55rem 0.7rem;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.build-item-description {
+  margin: 0.2rem 0.7rem 0.5rem;
+  color: #b6bdcc;
+}
+
+.build-item-list {
+  display: grid;
+  gap: 0.4rem;
   margin: 0;
+  padding: 0.2rem 0.7rem 0.7rem;
+  list-style: none;
+}
+
+.build-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.65rem;
+}
+
+.build-item-name {
+  font-weight: 600;
+}
+
+.build-item-id,
+.build-item-annotation {
+  color: #b6bdcc;
+  font-size: 0.9rem;
+}
+
+.build-item--unresolved .build-item-name {
+  color: #ffaaa4;
+}
+
+#build-lookup-payload {
+  margin-top: 0.8rem;
+}
+
+#build-lookup-payload summary {
+  cursor: pointer;
+}
+
+#build-lookup-raw {
+  max-height: 24rem;
+  overflow: auto;
+  padding: 0.8rem;
+  border-radius: 0.4rem;
+  background: #17191f;
+  white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 

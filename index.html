@@ -17,16 +17,50 @@
       <section aria-labelledby="api-heading">
         <h2 id="api-heading">API connectivity</h2>
         <p>
-          Check whether this page can access community builds and hero assets
-          from the Deadlock API.
+          Load heroes and enable community build lookup from the Deadlock API.
         </p>
         <button id="check-api" type="button">Check API connection</button>
         <p id="api-status" role="status" aria-live="polite">
           Not checked yet.
         </p>
         <div id="api-results" hidden>
-          <h3>Featured community build</h3>
-          <dl id="build-details"></dl>
+          <div class="build-lookup-panel">
+            <h3 id="build-lookup-heading">Look up a community build</h3>
+            <form id="build-lookup-form" class="build-lookup-form">
+              <label for="build-lookup-hero">
+                Hero
+                <select id="build-lookup-hero" name="hero" required disabled>
+                  <option value="">Select a hero</option>
+                </select>
+              </label>
+              <label for="build-lookup-id">
+                Build ID
+                <input
+                  id="build-lookup-id"
+                  name="buildId"
+                  type="number"
+                  min="1"
+                  step="1"
+                  required
+                />
+              </label>
+              <button id="build-lookup-submit" type="submit">
+                Get build information
+              </button>
+            </form>
+            <p id="build-lookup-status" role="status" aria-live="polite"></p>
+            <div id="build-lookup-result" hidden>
+              <h4 id="build-lookup-name"></h4>
+              <dl id="build-lookup-details" class="hero-detail-list"></dl>
+              <p id="build-lookup-description" hidden></p>
+              <h5>Items by section</h5>
+              <div id="build-lookup-sections" class="build-item-sections"></div>
+              <details id="build-lookup-payload">
+                <summary>Raw build response</summary>
+                <pre id="build-lookup-raw"></pre>
+              </details>
+            </div>
+          </div>
           <h3>Heroes</h3>
           <p id="hero-count"></p>
           <div id="hero-list"></div>

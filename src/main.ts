@@ -13,14 +13,50 @@ function requireElement<T extends Element>(selector: string): T {
 const checkButton = requireElement<HTMLButtonElement>("#check-api");
 const statusMessage = requireElement<HTMLParagraphElement>("#api-status");
 const resultsPanel = requireElement<HTMLDivElement>("#api-results");
-const buildDetails = requireElement<HTMLDListElement>("#build-details");
 const heroCount = requireElement<HTMLParagraphElement>("#hero-count");
 const heroList = requireElement<HTMLDivElement>("#hero-list");
+const buildLookupForm = requireElement<HTMLFormElement>("#build-lookup-form");
+const buildLookupHero = requireElement<HTMLSelectElement>("#build-lookup-hero");
+const buildLookupId = requireElement<HTMLInputElement>("#build-lookup-id");
+const buildLookupSubmit =
+  requireElement<HTMLButtonElement>("#build-lookup-submit");
+const buildLookupStatus =
+  requireElement<HTMLParagraphElement>("#build-lookup-status");
+const buildLookupResult =
+  requireElement<HTMLDivElement>("#build-lookup-result");
+const buildLookupName =
+  requireElement<HTMLHeadingElement>("#build-lookup-name");
+const buildLookupDetails =
+  requireElement<HTMLDListElement>("#build-lookup-details");
+const buildLookupDescription =
+  requireElement<HTMLParagraphElement>("#build-lookup-description");
+const buildLookupSections =
+  requireElement<HTMLDivElement>("#build-lookup-sections");
+const buildLookupRaw = requireElement<HTMLPreElement>("#build-lookup-raw");
 
-type FeaturedBuild = {
+type BuildMod = {
+  assetId: number;
+  annotation?: string;
+};
+
+type BuildSection = {
+  name: string;
+  description?: string;
+  items: BuildMod[];
+};
+
+type ItemAsset = {
+  id: number;
+  name: string;
+};
+
+type CommunityBuild = {
   name: string;
   buildId: number;
   heroId: number;
+  heroBuild: Record<string, unknown>;
+  payload: Record<string, unknown>;
+  sections: BuildSection[];
 };
 
 type Hero = {
@@ -36,6 +72,9 @@ type Hero = {
   items: Record<string, unknown>;
   levelInfo: Record<string, unknown>;
 };
+
+let availableHeroes: Hero[] = [];
+const itemAssetCache = new Map<number, ItemAsset | null>();
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -55,7 +94,57 @@ async function fetchArray(path: string): Promise<unknown[]> {
   return payload;
 }
 
-function parseFeaturedBuild(payload: unknown): FeaturedBuild {
+function parseBuildSections(value: unknown): BuildSection[] {
+  if (value === undefined || value === null) {
+    return [];
+  }
+  if (!isRecord(value)) {
+    throw new Error("The build details were returned in an unexpected format.");
+  }
+
+  const categories = value.mod_categories;
+  if (categories === undefined || categories === null) {
+    return [];
+  }
+  if (!Array.isArray(categories)) {
+    throw new Error("The build item sections were returned in an unexpected format.");
+  }
+
+  return categories.map((category) => {
+    if (
+      !isRecord(category) ||
+      typeof category.name !== "string" ||
+      !Array.isArray(category.mods)
+    ) {
+      throw new Error("A build item section was returned in an unexpected format.");
+    }
+
+    const items = category.mods.map((mod) => {
+      if (!isRecord(mod) || typeof mod.ability_id !== "number") {
+        throw new Error("A build item was returned without a valid item ID.");
+      }
+
+      return {
+        assetId: mod.ability_id,
+        annotation:
+          typeof mod.annotation === "string" && mod.annotation.trim().length > 0
+            ? mod.annotation
+            : undefined,
+      };
+    });
+
+    return {
+      name: category.name,
+      description:
+        typeof category.description === "string"
+          ? category.description
+          : undefined,
+      items,
+    };
+  });
+}
+
+function parseCommunityBuild(payload: unknown): CommunityBuild {
   if (!isRecord(payload) || !isRecord(payload.hero_build)) {
     throw new Error("The builds endpoint returned an unexpected build shape.");
   }
@@ -73,7 +162,57 @@ function parseFeaturedBuild(payload: unknown): FeaturedBuild {
     name: build.name,
     buildId: build.hero_build_id,
     heroId: build.hero_id,
+    heroBuild: build,
+    payload,
+    sections: parseBuildSections(build.details),
   };
+}
+
+async function fetchItemAsset(id: number): Promise<ItemAsset | null> {
+  if (itemAssetCache.has(id)) {
+    return itemAssetCache.get(id) ?? null;
+  }
+
+  const path = `/v1/assets/items/${encodeURIComponent(String(id))}`;
+  const response = await fetch(new URL(path, apiBaseUrl));
+  if (response.status === 404) {
+    itemAssetCache.set(id, null);
+    return null;
+  }
+  if (!response.ok) {
+    throw new Error(`${path} returned HTTP ${response.status}.`);
+  }
+
+  const payload: unknown = await response.json();
+  if (
+    !isRecord(payload) ||
+    payload.id !== id ||
+    typeof payload.name !== "string"
+  ) {
+    throw new Error(`${path} returned an unexpected item asset.`);
+  }
+
+  const asset = { id: payload.id, name: payload.name };
+  itemAssetCache.set(id, asset);
+  return asset;
+}
+
+async function resolveBuildItemAssets(
+  sections: BuildSection[],
+): Promise<Map<number, ItemAsset | null>> {
+  const ids = Array.from(
+    new Set(sections.flatMap((section) => section.items.map((item) => item.assetId))),
+  );
+  const uncachedIds = ids.filter((id) => !itemAssetCache.has(id));
+  for (let index = 0; index < uncachedIds.length; index += 5) {
+    await Promise.all(
+      uncachedIds.slice(index, index + 5).map(fetchItemAsset),
+    );
+  }
+
+  return new Map(
+    ids.map((id) => [id, itemAssetCache.get(id) ?? null]),
+  );
 }
 
 function parseHeroes(payload: unknown[]): Hero[] {
@@ -177,6 +316,21 @@ function hasDescriptionText(value: unknown): boolean {
   return isRecord(value) && Object.values(value).some(hasDescriptionText);
 }
 
+function heroHasDescription(hero: Hero): boolean {
+  return Object.values(hero.description).some(hasDescriptionText);
+}
+
+function heroHasMissingInfo(hero: Hero): boolean {
+  return hero.tags.length === 0 || !heroHasDescription(hero);
+}
+
+function orderHeroes(heroes: Hero[]): Hero[] {
+  return [...heroes].sort(
+    (left, right) =>
+      Number(heroHasMissingInfo(left)) - Number(heroHasMissingInfo(right)),
+  );
+}
+
 function renderHero(hero: Hero): HTMLDetailsElement {
   const hasTags = hero.tags.length > 0;
   const descriptionEntries = Object.entries(hero.description).filter(
@@ -189,7 +343,7 @@ function renderHero(hero: Hero): HTMLDetailsElement {
         formatApiValue(value),
       ],
     )
-  const hasDescription = descriptionRows.length > 0;
+  const hasDescription = heroHasDescription(hero);
   const missingInfo: string[] = [];
   const highlightedLabels: string[] = [];
   if (!hasTags) {
@@ -301,16 +455,144 @@ function renderHero(hero: Hero): HTMLDetailsElement {
   return entry;
 }
 
-function renderResults(build: FeaturedBuild, heroes: Hero[]): void {
-  const buildRows = createDefinitionList([
-    ["Name", build.name],
-    ["Build ID", String(build.buildId)],
-    ["Hero ID", String(build.heroId)],
-  ]);
-  buildDetails.replaceChildren(...Array.from(buildRows.childNodes));
+function renderResults(heroes: Hero[]): void {
+  availableHeroes = orderHeroes(heroes);
+  buildLookupHero.replaceChildren();
+  const placeholder = document.createElement("option");
+  placeholder.value = "";
+  placeholder.textContent = "Select a hero";
+  buildLookupHero.append(placeholder);
+  for (const hero of availableHeroes) {
+    const option = document.createElement("option");
+    option.value = String(hero.id);
+    option.textContent = `${hero.name} (ID ${hero.id})${heroHasMissingInfo(hero) ? " — missing overview info" : ""}`;
+    buildLookupHero.append(option);
+  }
+  buildLookupHero.disabled = false;
 
   heroCount.textContent = `${heroes.length} heroes available. Red names have no overview tags or description. Expand a hero, then open a section for details.`;
-  heroList.replaceChildren(...heroes.map(renderHero));
+  heroList.replaceChildren(...availableHeroes.map(renderHero));
+}
+
+function renderBuildSections(
+  sections: BuildSection[],
+  itemAssets: Map<number, ItemAsset | null>,
+): void {
+  if (sections.length === 0) {
+    const emptyMessage = document.createElement("p");
+    emptyMessage.textContent = "No item sections were returned for this build.";
+    buildLookupSections.replaceChildren(emptyMessage);
+    return;
+  }
+
+  const sectionElements = sections.map((section) => {
+    const itemCount = section.items.length;
+    const sectionDetails = createDetails(
+      `${section.name} (${itemCount} ${itemCount === 1 ? "item" : "items"})`,
+      "build-item-section",
+    );
+    if (section.description?.trim()) {
+      const description = document.createElement("p");
+      description.className = "build-item-description";
+      description.textContent = section.description;
+      sectionDetails.append(description);
+    }
+
+    if (section.items.length === 0) {
+      const emptyMessage = document.createElement("p");
+      emptyMessage.textContent = "No items listed in this section.";
+      sectionDetails.append(emptyMessage);
+      return sectionDetails;
+    }
+
+    const itemList = document.createElement("ul");
+    itemList.className = "build-item-list";
+    for (const item of section.items) {
+      const row = document.createElement("li");
+      row.className = "build-item";
+      const asset = itemAssets.get(item.assetId);
+
+      const name = document.createElement("span");
+      name.className = "build-item-name";
+      name.textContent = asset?.name ?? "Unknown item";
+      row.append(name);
+
+      const id = document.createElement("span");
+      id.className = "build-item-id";
+      id.textContent = `ID ${item.assetId}`;
+      row.append(id);
+
+      if (item.annotation) {
+        const annotation = document.createElement("span");
+        annotation.className = "build-item-annotation";
+        annotation.textContent = item.annotation;
+        row.append(annotation);
+      }
+      if (!asset) {
+        row.classList.add("build-item--unresolved");
+        const missingAsset = document.createElement("span");
+        missingAsset.className = "build-item-annotation";
+        missingAsset.textContent = "Item asset unavailable";
+        row.append(missingAsset);
+      }
+
+      itemList.append(row);
+    }
+    sectionDetails.append(itemList);
+    return sectionDetails;
+  });
+
+  buildLookupSections.replaceChildren(...sectionElements);
+}
+
+function renderBuildLookup(
+  build: CommunityBuild,
+  hero: Hero,
+  itemAssets: Map<number, ItemAsset | null>,
+): void {
+  buildLookupName.textContent = build.name;
+  const entries: [string, string][] = [
+    ["Build ID", String(build.buildId)],
+    ["Hero", hero.name],
+  ];
+  const buildFields: [string, string][] = [
+    ["Author account ID", "author_account_id"],
+    ["Last updated (API timestamp)", "last_updated_timestamp"],
+    ["Version", "version"],
+    ["Language", "language"],
+    ["Development build", "development_build"],
+    ["Tags", "tags"],
+  ];
+  for (const [label, key] of buildFields) {
+    const value = build.heroBuild[key];
+    if (value !== undefined && value !== null) {
+      entries.push([label, formatApiValue(value)]);
+    }
+  }
+  for (const [label, key] of [
+    ["Favorites", "num_favorites"],
+    ["Weekly favorites", "num_weekly_favorites"],
+  ]) {
+    const value = build.payload[key];
+    if (value !== undefined && value !== null) {
+      entries.push([label, formatApiValue(value)]);
+    }
+  }
+  const buildRows = createDefinitionList(entries);
+  buildLookupDetails.replaceChildren(...Array.from(buildRows.childNodes));
+
+  const description = build.heroBuild.description;
+  if (typeof description === "string" && description.trim().length > 0) {
+    buildLookupDescription.textContent = description;
+    buildLookupDescription.hidden = false;
+  } else {
+    buildLookupDescription.textContent = "";
+    buildLookupDescription.hidden = true;
+  }
+
+  renderBuildSections(build.sections, itemAssets);
+  buildLookupRaw.textContent = JSON.stringify(build.payload, null, 2);
+  buildLookupResult.hidden = false;
 }
 
 checkButton.addEventListener("click", async () => {
@@ -320,28 +602,82 @@ checkButton.addEventListener("click", async () => {
   statusMessage.textContent = "Checking the API…";
 
   try {
-    const [buildPayload, heroPayload] = await Promise.all([
-      fetchArray("/v1/builds?limit=1"),
-      fetchArray("/v1/assets/heroes"),
-    ]);
+    const heroPayload = await fetchArray("/v1/assets/heroes");
 
-    if (buildPayload.length === 0 || heroPayload.length === 0) {
-      throw new Error("The API returned an empty builds or heroes list.");
+    if (heroPayload.length === 0) {
+      throw new Error("The API returned an empty heroes list.");
     }
 
-    const build = parseFeaturedBuild(buildPayload[0]);
     const heroes = parseHeroes(heroPayload);
-    renderResults(build, heroes);
+    renderResults(heroes);
     resultsPanel.hidden = false;
 
     statusMessage.dataset.state = "success";
-    statusMessage.textContent =
-      `Connected: received ${buildPayload.length} ${buildPayload.length === 1 ? "build" : "builds"} and ${heroes.length} ${heroes.length === 1 ? "hero" : "heroes"}.`;
+    statusMessage.textContent = `Connected: received ${heroes.length} ${heroes.length === 1 ? "hero" : "heroes"}. Build lookup is ready.`;
   } catch (error) {
     statusMessage.dataset.state = "error";
     statusMessage.textContent =
       `API check failed: ${error instanceof Error ? error.message : String(error)}`;
   } finally {
     checkButton.disabled = false;
+  }
+});
+
+buildLookupForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  buildLookupResult.hidden = true;
+  buildLookupStatus.dataset.state = "pending";
+  buildLookupStatus.textContent = "Looking up build and resolving item names…";
+
+  const controls = [buildLookupHero, buildLookupId, buildLookupSubmit];
+  for (const control of controls) {
+    control.disabled = true;
+  }
+
+  try {
+    const selectedHero = availableHeroes.find(
+      (hero) => hero.id === Number(buildLookupHero.value),
+    );
+    if (!selectedHero) {
+      throw new Error("Select a hero before looking up a build.");
+    }
+
+    const buildId = Number(buildLookupId.value);
+    if (!Number.isSafeInteger(buildId) || buildId <= 0) {
+      throw new Error("Enter a valid positive build ID.");
+    }
+
+    const payload = await fetchArray(
+      `/v1/builds?build_id=${encodeURIComponent(String(buildId))}&only_latest=true&limit=1`,
+    );
+    if (payload.length === 0) {
+      throw new Error(`No community build found with ID ${buildId}.`);
+    }
+
+    const build = parseCommunityBuild(payload[0]);
+    if (build.buildId !== buildId) {
+      throw new Error(`The API returned build ID ${build.buildId} instead.`);
+    }
+    if (build.heroId !== selectedHero.id) {
+      const actualHero = availableHeroes.find(
+        (hero) => hero.id === build.heroId,
+      );
+      throw new Error(
+        `Build ${buildId} belongs to ${actualHero?.name ?? `hero ID ${build.heroId}`}, not ${selectedHero.name}.`,
+      );
+    }
+
+    const itemAssets = await resolveBuildItemAssets(build.sections);
+    renderBuildLookup(build, selectedHero, itemAssets);
+    buildLookupStatus.dataset.state = "success";
+    buildLookupStatus.textContent = `Loaded build ${build.buildId} for ${selectedHero.name}.`;
+  } catch (error) {
+    buildLookupStatus.dataset.state = "error";
+    buildLookupStatus.textContent =
+      `Build lookup failed: ${error instanceof Error ? error.message : String(error)}`;
+  } finally {
+    for (const control of controls) {
+      control.disabled = false;
+    }
   }
 });

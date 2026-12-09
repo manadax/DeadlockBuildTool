@@ -1,9 +1,12 @@
 # Deadlock Planner
 
 A static TypeScript starter for a Deadlock build planner, deployed to GitHub
-Pages. Its API panel displays a community build and expandable hero details,
-including overview, descriptions, starting stats, loadout identifiers, and
-level progression.
+Pages. Its API panel displays expandable hero details, including overview,
+descriptions, starting stats, loadout identifiers, and level progression.
+Heroes missing overview tags or descriptions are listed last, both in the list
+and hero selector. The build lookup lets users select a hero and community
+build ID to view the latest matching build version, categorized item names,
+and the raw API response.
 
 **Live site:** [manadax.github.io/DeadlockBuildTool](https://manadax.github.io/DeadlockBuildTool/)
 
@@ -16,9 +19,10 @@ pnpm install
 pnpm dev
 ```
 
-Use the **Check API connection** button to fetch and display data from the
-builds and heroes endpoints. `pnpm test:api` runs a separate Node.js smoke
-test, while `pnpm build` type-checks and builds the static site into `dist/`.
+Use the **Check API connection** button to load the hero list. Build lookups
+request the latest matching version and its item assets. `pnpm test:api` runs a
+separate Node.js smoke test, while `pnpm build` type-checks and builds the
+static site into `dist/`.
 
 ## GitHub Pages deployment
 
