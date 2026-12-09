@@ -5,27 +5,33 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta
       name="description"
-      content="A community build planner for Deadlock."
+      content="Inspect Deadlock hero data, community builds, item stats, and ability upgrades."
     />
-    <title>Deadlock Planner</title>
+    <title>Deadlock Build Analyzer</title>
   </head>
   <body>
     <main>
-      <h1>Deadlock Planner</h1>
-      <p class="intro">Planner starter page</p>
+      <h1>Deadlock Build Analyzer</h1>
+      <p class="intro">
+        Explore the hero, items, and ability upgrades behind a community build.
+      </p>
 
       <section aria-labelledby="api-heading">
-        <h2 id="api-heading">API connectivity</h2>
+        <h2 id="api-heading">Load hero data</h2>
         <p>
-          Load heroes and enable community build lookup from the Deadlock API.
+          Load heroes from the Deadlock API to enable build analysis.
         </p>
-        <button id="check-api" type="button">Check API connection</button>
+        <button id="check-api" type="button">Load hero data</button>
         <p id="api-status" role="status" aria-live="polite">
           Not checked yet.
         </p>
         <div id="api-results" hidden>
           <div class="build-lookup-panel">
-            <h3 id="build-lookup-heading">Look up a community build</h3>
+            <h3 id="build-lookup-heading">Analyze a community build</h3>
+            <p>
+              Select the build's hero and enter its build ID. The latest build
+              version and matching hero, ability, and item data will be loaded.
+            </p>
             <form id="build-lookup-form" class="build-lookup-form">
               <label for="build-lookup-hero">
                 Hero
@@ -45,25 +51,63 @@
                 />
               </label>
               <button id="build-lookup-submit" type="submit">
-                Get build information
+                Analyze build
               </button>
             </form>
             <p id="build-lookup-status" role="status" aria-live="polite"></p>
             <div id="build-lookup-result" hidden>
-              <h4 id="build-lookup-name"></h4>
-              <dl id="build-lookup-details" class="hero-detail-list"></dl>
-              <p id="build-lookup-description" hidden></p>
-              <h5>Items by section</h5>
-              <div id="build-lookup-sections" class="build-item-sections"></div>
+              <header class="build-summary">
+                <div class="build-name-tooltip">
+                  <h4
+                    id="build-lookup-name"
+                    tabindex="0"
+                    aria-describedby="build-lookup-name-tooltip"
+                  ></h4>
+                  <div
+                    id="build-lookup-name-tooltip"
+                    class="hover-info-panel"
+                    role="tooltip"
+                  ></div>
+                </div>
+                <dl id="build-lookup-details" class="hero-detail-list"></dl>
+              </header>
+              <p class="data-note tooltip-hint">
+                Hover over or keyboard-focus an underlined name for details.
+              </p>
+              <div class="build-analysis-grid">
+                <section class="analysis-panel" aria-labelledby="hero-analysis-heading">
+                  <h4 id="hero-analysis-heading">Hero data</h4>
+                  <div id="build-hero-stats"></div>
+                  <div id="build-hero-scaling"></div>
+                  <div id="build-hero-abilities" class="hero-abilities"></div>
+                  <details id="build-hero-progression" class="analysis-details">
+                    <summary>Hero level progression</summary>
+                    <div id="build-hero-levels"></div>
+                  </details>
+                </section>
+                <section class="analysis-panel" aria-labelledby="build-analysis-heading">
+                  <h4 id="build-analysis-heading">Build data</h4>
+                  <h5>Items by section</h5>
+                  <div id="build-lookup-sections" class="build-item-sections"></div>
+                  <h5>Ability upgrade order</h5>
+                  <p class="data-note">
+                    Currency type and delta are shown as returned by the API;
+                    their meaning is not inferred here.
+                  </p>
+                  <ol id="build-ability-order" class="ability-order"></ol>
+                </section>
+              </div>
               <details id="build-lookup-payload">
                 <summary>Raw build response</summary>
                 <pre id="build-lookup-raw"></pre>
               </details>
             </div>
           </div>
-          <h3>Heroes</h3>
-          <p id="hero-count"></p>
-          <div id="hero-list"></div>
+          <details class="hero-catalog">
+            <summary>Browse all hero data</summary>
+            <p id="hero-count"></p>
+            <div id="hero-list"></div>
+          </details>
         </div>
       </section>
     </main>

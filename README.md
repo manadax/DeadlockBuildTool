@@ -1,12 +1,17 @@
-# Deadlock Planner
+# Deadlock Build Analyzer
 
-A static TypeScript starter for a Deadlock build planner, deployed to GitHub
-Pages. Its API panel displays expandable hero details, including overview,
-descriptions, starting stats, loadout identifiers, and level progression.
-Heroes missing overview tags or descriptions are listed last, both in the list
-and hero selector. The build lookup lets users select a hero and community
-build ID to view the latest matching build version, categorized item names,
-and the raw API response.
+A static TypeScript site for exploring Deadlock hero and community build data,
+deployed to GitHub Pages. Select a hero and enter a community build ID to view
+the latest matching build, hero starting stats and per-level upgrades, ability
+properties and upgrades, item details by build section, and the ability upgrade
+order. API currency types and deltas are shown as returned without assigning
+unverified meanings. Hover over or keyboard-focus a build, ability, item, or
+stat name to see its detailed API information. Raw build data remains available
+for inspection.
+
+The hero catalog also includes descriptions, overview tags, loadout
+identifiers, and level progression. Heroes missing overview tags or descriptions
+are highlighted and sorted last.
 
 **Live site:** [manadax.github.io/DeadlockBuildTool](https://manadax.github.io/DeadlockBuildTool/)
 
@@ -19,10 +24,11 @@ pnpm install
 pnpm dev
 ```
 
-Use the **Check API connection** button to load the hero list. Build lookups
-request the latest matching version and its item assets. `pnpm test:api` runs a
-separate Node.js smoke test, while `pnpm build` type-checks and builds the
-static site into `dist/`.
+Use **Load hero data** to populate the hero selector and catalog. Build
+lookups request the latest matching version and resolve its hero ability,
+ability-order, and item assets. `pnpm test:api` runs a separate Node.js API
+smoke test, while `pnpm build` type-checks and builds the static site into
+`dist/`.
 
 ## GitHub Pages deployment
 

@@ -99,3 +99,79 @@ test("heroes assets endpoint returns named heroes with numeric IDs", async () =>
     assert.ok(section !== null && typeof section === "object" && !Array.isArray(section));
   }
 });
+
+test("hero ability and item assets expose properties and upgrade data", async () => {
+  const abilityPayload = await fetchJson(
+    "/v1/assets/items/citadel_ability_chrono_pulse_grenade",
+  );
+  assert.ok(
+    abilityPayload !== null &&
+      typeof abilityPayload === "object" &&
+      !Array.isArray(abilityPayload),
+  );
+  const ability = abilityPayload as {
+    type?: unknown;
+    properties?: unknown;
+    upgrades?: unknown;
+  };
+  assert.equal(ability.type, "ability");
+  assert.ok(
+    ability.properties !== null &&
+      typeof ability.properties === "object" &&
+      !Array.isArray(ability.properties),
+  );
+  assert.ok(Array.isArray(ability.upgrades));
+
+  const itemPayload = await fetchJson("/v1/assets/items/upgrade_crackshot");
+  assert.ok(
+    itemPayload !== null &&
+      typeof itemPayload === "object" &&
+      !Array.isArray(itemPayload),
+  );
+  const item = itemPayload as {
+    type?: unknown;
+    item_slot_type?: unknown;
+    item_tier?: unknown;
+    activation?: unknown;
+    is_active_item?: unknown;
+    properties?: unknown;
+  };
+  assert.equal(item.type, "upgrade");
+  assert.equal(item.item_slot_type, "weapon");
+  assert.equal(item.item_tier, 2);
+  assert.equal(item.activation, "passive");
+  assert.equal(item.is_active_item, false);
+  assert.ok(
+    item.properties !== null &&
+      typeof item.properties === "object" &&
+      !Array.isArray(item.properties),
+  );
+});
+
+test("latest Paradox build exposes its ability upgrade sequence", async () => {
+  const payload = await fetchJson(
+    "/v1/builds?build_id=684386&only_latest=true&limit=1",
+  );
+  assert.ok(Array.isArray(payload), "Expected an array of matching builds");
+  assert.ok(payload.length > 0, "Expected build 684386 to be available");
+
+  const build = payload[0] as {
+    hero_build?: {
+      details?: {
+        ability_order?: {
+          currency_changes?: {
+            ability_id?: unknown;
+            currency_type?: unknown;
+            delta?: unknown;
+          }[];
+        };
+      };
+    };
+  };
+  const steps = build.hero_build?.details?.ability_order?.currency_changes;
+  assert.ok(Array.isArray(steps), "Expected ability currency changes");
+  assert.ok(steps.length > 0, "Expected at least one ability upgrade step");
+  assert.equal(typeof steps[0].ability_id, "number");
+  assert.equal(typeof steps[0].currency_type, "number");
+  assert.equal(typeof steps[0].delta, "number");
+});
