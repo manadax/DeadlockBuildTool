@@ -1,0 +1,56 @@
+:root {
+  font-family: system-ui, sans-serif;
+  color: #e8eaf0;
+  background: #17191f;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+}
+
+body {
+  box-sizing: border-box;
+  max-width: 48rem;
+  min-height: 100vh;
+  margin: 0 auto;
+  padding: 3rem 1.5rem;
+}
+
+h1,
+h2 {
+  line-height: 1.2;
+}
+
+.intro {
+  color: #b6bdcc;
+}
+
+section {
+  margin-top: 2rem;
+  padding: 1.5rem;
+  border: 1px solid #3a3f4b;
+  border-radius: 0.75rem;
+  background: #20232b;
+}
+
+button {
+  padding: 0.65rem 1rem;
+  border: 0;
+  border-radius: 0.4rem;
+  color: #17191f;
+  background: #d3ddff;
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: wait;
+}
+
+#api-status[data-state="success"] {
+  color: #9de2b2;
+}
+
+#api-status[data-state="error"] {
+  color: #ffaaa4;
+  overflow-wrap: anywhere;
+}

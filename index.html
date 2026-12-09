@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="A community build planner for Deadlock."
+    />
+    <title>Deadlock Planner</title>
+  </head>
+  <body>
+    <main>
+      <h1>Deadlock Planner</h1>
+      <p class="intro">Planner starter page</p>
+
+      <section aria-labelledby="api-heading">
+        <h2 id="api-heading">API connectivity</h2>
+        <p>
+          Check whether this page can access community builds and hero assets
+          from the Deadlock API.
+        </p>
+        <button id="check-api" type="button">Check API connection</button>
+        <p id="api-status" role="status" aria-live="polite">
+          Not checked yet.
+        </p>
+      </section>
+    </main>
+    <footer>
+      <p>
+        Deadlock and its game data are the property of Valve Corporation.
+        Community API provided by
+        <a href="https://deadlock-api.com/" rel="noreferrer">Deadlock API</a>.
+      </p>
+    </footer>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
