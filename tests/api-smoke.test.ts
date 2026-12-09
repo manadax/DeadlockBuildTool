@@ -100,6 +100,42 @@ test("heroes assets endpoint returns named heroes with numeric IDs", async () =>
   }
 });
 
+test("Venator asset links both armor stats to Spirit Power", async () => {
+  const payload = await fetchJson("/v1/assets/heroes");
+  assert.ok(Array.isArray(payload), "Expected an array of heroes");
+
+  const value = payload.find(
+    (hero) =>
+      hero !== null &&
+      typeof hero === "object" &&
+      !Array.isArray(hero) &&
+      (hero as { name?: unknown }).name === "Venator",
+  );
+  assert.ok(value, "Expected the Venator hero asset");
+
+  const venator = value as {
+    scaling_stats?: Record<string, unknown>;
+    standard_level_up_upgrades?: Record<string, unknown>;
+    images?: Record<string, unknown>;
+  };
+  assert.equal(typeof venator.images?.icon_image_small, "string");
+  assert.equal(typeof venator.images?.icon_image_small_webp, "string");
+  for (const stat of [
+    "EBulletArmorDamageReduction",
+    "ETechArmorDamageReduction",
+  ]) {
+    const rule = venator.scaling_stats?.[stat] as
+      | { scaling_stat?: unknown; scale?: unknown }
+      | undefined;
+    assert.equal(rule?.scaling_stat, "ETechPower");
+    assert.equal(typeof rule?.scale, "number");
+  }
+  assert.equal(
+    typeof venator.standard_level_up_upgrades?.MODIFIER_VALUE_TECH_POWER,
+    "number",
+  );
+});
+
 test("hero ability and item assets expose properties and upgrade data", async () => {
   const abilityPayload = await fetchJson(
     "/v1/assets/items/citadel_ability_chrono_pulse_grenade",
@@ -113,8 +149,12 @@ test("hero ability and item assets expose properties and upgrade data", async ()
     type?: unknown;
     properties?: unknown;
     upgrades?: unknown;
+    image?: unknown;
+    image_webp?: unknown;
   };
   assert.equal(ability.type, "ability");
+  assert.equal(typeof ability.image, "string");
+  assert.equal(typeof ability.image_webp, "string");
   assert.ok(
     ability.properties !== null &&
       typeof ability.properties === "object" &&

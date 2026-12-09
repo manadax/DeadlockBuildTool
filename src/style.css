@@ -130,10 +130,33 @@ button:disabled {
   background: #20232b;
 }
 
+.build-item-section--optional {
+  border-color: #675485;
+  background: #282432;
+}
+
+.build-item-section--optional > summary {
+  background: #312a40;
+}
+
 .build-item-section > summary {
   padding: 0.55rem 0.7rem;
   cursor: pointer;
   font-weight: 600;
+}
+
+.build-section-optional-label {
+  display: inline-block;
+  margin-left: 0.55rem;
+  padding: 0.1rem 0.4rem;
+  border: 1px solid #79689a;
+  border-radius: 999px;
+  color: #decfff;
+  background: #3b3151;
+  font-size: 0.72rem;
+  font-weight: 650;
+  line-height: 1.35;
+  vertical-align: middle;
 }
 
 .build-section-name {
@@ -313,6 +336,13 @@ button:disabled {
   background: #20232b;
 }
 
+.ability-order-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  vertical-align: middle;
+}
+
 .analysis-details {
   margin-top: 1rem;
   border: 1px solid #3a3f4b;
@@ -359,6 +389,17 @@ button:disabled {
   padding: 0.65rem 0.8rem;
   cursor: pointer;
   font-weight: 600;
+}
+
+#hero-list .hero-entry > summary {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.hero-entry-name {
+  min-width: 0;
+  flex: 1 1 auto;
 }
 
 #hero-list .hero-section {
@@ -409,6 +450,12 @@ button:disabled {
   min-width: 0;
   margin: 0;
   overflow-wrap: anywhere;
+}
+
+.hero-summary-value {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
 }
 
 .build-name-tooltip {
@@ -534,6 +581,24 @@ button:disabled {
   font-size: 0.9rem;
 }
 
+.data-chip-value-group {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 0.15rem 0.35rem;
+}
+
+.data-chip-growth,
+.data-chip-scaling-value,
+.data-chip-growth-value {
+  color: #72e6a1;
+  font-size: 0.82rem;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
 .hero-ability-list {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
@@ -568,9 +633,44 @@ button:disabled {
 .build-item-row {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
   gap: 0.2rem 0.65rem;
   padding: 0.3rem 0;
+}
+
+.api-icon {
+  display: block;
+  flex: 0 0 2.5rem;
+  width: 2.5rem;
+  height: 2.5rem;
+  overflow: hidden;
+  border: 1px solid #3a3f4b;
+  border-radius: 0.35rem;
+  background: #17191f;
+}
+
+.api-icon img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.ability-icon {
+  flex-basis: 2.25rem;
+  width: 2.25rem;
+  height: 2.25rem;
+}
+
+.hero-entry-icon {
+  border-radius: 0.4rem;
+}
+
+.hero-summary-icon {
+  flex-basis: 2rem;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 0.35rem;
 }
 
 .build-item-row .hover-info {

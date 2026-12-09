@@ -29,14 +29,15 @@
           <div class="build-lookup-panel">
             <h3 id="build-lookup-heading">Analyze a community build</h3>
             <p>
-              Select the build's hero and enter its build ID. The latest build
-              version and matching hero, ability, and item data will be loaded.
+              Enter a build ID to detect its hero automatically, or optionally
+              select a hero to verify it. The latest build version and matching
+              hero, ability, and item data will be loaded.
             </p>
             <form id="build-lookup-form" class="build-lookup-form">
               <label for="build-lookup-hero">
-                Hero
-                <select id="build-lookup-hero" name="hero" required disabled>
-                  <option value="">Select a hero</option>
+                Hero (optional)
+                <select id="build-lookup-hero" name="hero" disabled>
+                  <option value="">Auto-detect from build ID</option>
                 </select>
               </label>
               <label for="build-lookup-id">

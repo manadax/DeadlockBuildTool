@@ -1,13 +1,17 @@
 # Deadlock Build Analyzer
 
 A static TypeScript site for exploring Deadlock hero and community build data,
-deployed to GitHub Pages. Select a hero and enter a community build ID to view
-the latest matching build, hero starting stats and per-level upgrades, ability
-properties and upgrades, item details by build section, and the ability upgrade
-order. API currency types and deltas are shown as returned without assigning
-unverified meanings. Hover over or keyboard-focus a build, ability, item, or
-stat name to see its detailed API information. Raw build data remains available
-for inspection.
+deployed to GitHub Pages. Enter a community build ID to view its latest version
+and automatically detect the hero, or optionally select a hero to verify it.
+The analyzer shows hero starting stats, per-level boon growth, and
+Spirit/attribute scaling relationships, as well as ability properties and
+upgrades, item details by build section (with optional sections marked), and
+the ability upgrade order. Build sections show in-game item icons when the API
+provides them, with hero and ability icons shown throughout the analyzer and
+hero catalog. API currency types and deltas are shown as returned without
+assigning unverified meanings. Hover over or keyboard-focus a build, ability,
+item, or stat name to see its detailed API information. Raw build data remains
+available for inspection.
 
 The hero catalog also includes descriptions, overview tags, loadout
 identifiers, and level progression. Heroes missing overview tags or descriptions

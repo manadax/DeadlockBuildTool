@@ -1,6 +1,15 @@
 import "./style.css";
 
 const apiBaseUrl = "https://api.deadlock-api.com";
+const heroStatLabels: Record<string, string> = {
+  EBulletArmorDamageReduction: "Bullet Resist",
+  EBulletDamage: "Bullet Damage",
+  EHeavyMeleeDamage: "Heavy Melee",
+  ELightMeleeDamage: "Light Melee",
+  EMaxHealth: "Health",
+  ETechArmorDamageReduction: "Spirit Resist",
+  ETechPower: "Spirit Power",
+};
 
 function requireElement<T extends Element>(selector: string): T {
   const element = document.querySelector<T>(selector);
@@ -50,6 +59,7 @@ type BuildMod = {
 type BuildSection = {
   name: string;
   description?: string;
+  optional: boolean;
   items: BuildMod[];
 };
 
@@ -90,10 +100,12 @@ type Hero = {
   scalingStats: Record<string, unknown>;
   standardLevelUpUpgrades: Record<string, unknown>;
   items: Record<string, unknown>;
+  images: Record<string, unknown>;
   levelInfo: Record<string, unknown>;
 };
 
 let availableHeroes: Hero[] = [];
+let heroSelectionWasAutoDetected = false;
 const gameAssetCache = new Map<string, GameAsset | null>();
 let tooltipId = 0;
 
@@ -160,6 +172,7 @@ function parseBuildSections(value: unknown): BuildSection[] {
         typeof category.description === "string"
           ? category.description
           : undefined,
+      optional: category.optional === true,
       items,
     };
   });
@@ -337,6 +350,7 @@ function parseHeroes(payload: unknown[]): Hero[] {
         ? value.standard_level_up_upgrades
         : {},
       items: value.items,
+      images: isRecord(value.images) ? value.images : {},
       levelInfo: value.level_info,
     };
   });
@@ -420,6 +434,10 @@ function formatLabel(value: string): string {
     .replace(/\bOoc\b/g, "OOC");
 }
 
+function formatHeroStatName(value: string): string {
+  return heroStatLabels[value] ?? formatLabel(value);
+}
+
 function hasDescriptionText(value: unknown): boolean {
   if (typeof value === "string") {
     return value.trim().length > 0;
@@ -473,6 +491,14 @@ function renderHero(hero: Hero): HTMLDetailsElement {
     `${hero.name} (ID ${hero.id})${hasMissingInfo ? ` — ${missingInfo.join(" and ")}` : ""}`,
     hasMissingInfo ? "hero-entry hero-entry--missing-info" : "hero-entry",
   );
+  const entrySummary = entry.querySelector("summary");
+  if (entrySummary) {
+    const heroName = document.createElement("span");
+    heroName.className = "hero-entry-name";
+    heroName.textContent = `${hero.name} (ID ${hero.id})${hasMissingInfo ? ` — ${missingInfo.join(" and ")}` : ""}`;
+    const icon = createHeroIcon(hero, "hero-entry-icon");
+    entrySummary.replaceChildren(...(icon ? [icon, heroName] : [heroName]));
+  }
 
   const overview = createDetails(
     "Overview",
@@ -571,10 +597,11 @@ function renderHero(hero: Hero): HTMLDetailsElement {
 
 function renderResults(heroes: Hero[]): void {
   availableHeroes = orderHeroes(heroes);
+  heroSelectionWasAutoDetected = false;
   buildLookupHero.replaceChildren();
   const placeholder = document.createElement("option");
   placeholder.value = "";
-  placeholder.textContent = "Select a hero";
+  placeholder.textContent = "Auto-detect from build ID";
   buildLookupHero.append(placeholder);
   for (const hero of availableHeroes) {
     const option = document.createElement("option");
@@ -614,6 +641,8 @@ function createDataChip(
   label: string,
   value: string,
   tooltipLines: string[],
+  growthText?: string,
+  valueClassName = "",
 ): HTMLDivElement {
   const chip = document.createElement("div");
   chip.className = "data-chip";
@@ -624,11 +653,79 @@ function createDataChip(
       "data-chip-tooltip",
     ),
   );
+  const valueGroup = document.createElement("span");
+  valueGroup.className = "data-chip-value-group";
   const valueElement = document.createElement("strong");
-  valueElement.className = "data-chip-value";
+  valueElement.className = `data-chip-value ${valueClassName}`.trim();
   valueElement.textContent = value;
-  chip.append(valueElement);
+  valueGroup.append(valueElement);
+  if (growthText) {
+    const growth = document.createElement("span");
+    growth.className = "data-chip-growth";
+    growth.textContent = growthText;
+    valueGroup.append(growth);
+  }
+  chip.append(valueGroup);
   return chip;
+}
+
+function formatGrowthValue(value: unknown): string {
+  const formatted = formatApiValue(value);
+  const numeric = Number(value);
+  return Number.isFinite(numeric) && numeric > 0
+    ? `+${formatted}`
+    : formatted;
+}
+
+function getNumericStatValue(value: unknown): number | undefined {
+  const rawValue = isRecord(value) && "value" in value ? value.value : value;
+  return typeof rawValue === "number" ? rawValue : undefined;
+}
+
+function getStartingStatGrowth(
+  hero: Hero,
+  statKey: string,
+): { text: string; tooltip: string } | undefined {
+  const modifierFields: Record<string, string> = {
+    light_melee_damage: "MODIFIER_VALUE_BASE_MELEE_DAMAGE_FROM_LEVEL",
+    max_health: "MODIFIER_VALUE_BASE_HEALTH_FROM_LEVEL",
+  };
+  const modifierField = modifierFields[statKey];
+  if (modifierField) {
+    const value = hero.standardLevelUpUpgrades[modifierField];
+    if (hasUsefulPropertyValue(value)) {
+      return {
+        text: `${formatGrowthValue(value)} / level`,
+        tooltip: `API per-level modifier: ${modifierField} = ${formatApiValue(value)}`,
+      };
+    }
+  }
+
+  if (statKey === "heavy_melee_damage") {
+    const baseGrowth =
+      hero.standardLevelUpUpgrades[
+        "MODIFIER_VALUE_BASE_MELEE_DAMAGE_FROM_LEVEL"
+      ];
+    const lightMelee = getNumericStatValue(hero.startingStats.light_melee_damage);
+    const heavyMelee = getNumericStatValue(hero.startingStats.heavy_melee_damage);
+    if (
+      typeof baseGrowth === "number" &&
+      typeof lightMelee === "number" &&
+      lightMelee !== 0 &&
+      typeof heavyMelee === "number"
+    ) {
+      const derivedGrowth = Number(
+        (baseGrowth * (heavyMelee / lightMelee)).toFixed(2),
+      );
+      return {
+        text: `${formatGrowthValue(derivedGrowth)} / level`,
+        tooltip:
+          `Derived from the API melee modifier (${baseGrowth}) multiplied by ` +
+          `the heavy/light base damage ratio (${heavyMelee}/${lightMelee}).`,
+      };
+    }
+  }
+  return undefined;
 }
 
 function compactValue(value: unknown, limit = 32): string {
@@ -683,6 +780,91 @@ function getAssetName(asset: GameAsset): string {
   const className =
     asset.className?.replace(/^citadel_ability_/, "") ?? "Unknown asset";
   return formatLabel(className);
+}
+
+function getImageUrls(
+  source: Record<string, unknown>,
+  imageFieldPairs: [string, string][],
+): { fallbackUrl: string; webpUrl?: string } | undefined {
+  for (const [webpField, fallbackField] of imageFieldPairs) {
+    const webpUrl = getHttpsUrl(source[webpField]);
+    const fallbackUrl = getHttpsUrl(source[fallbackField]) ?? webpUrl;
+    if (fallbackUrl) {
+      return { fallbackUrl, ...(webpUrl ? { webpUrl } : {}) };
+    }
+  }
+  return undefined;
+}
+
+function getHttpsUrl(value: unknown): string | undefined {
+  if (typeof value !== "string" || !value.trim()) {
+    return undefined;
+  }
+  try {
+    const url = new URL(value, apiBaseUrl);
+    return url.protocol === "https:" ? url.href : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function createApiIcon(
+  source: Record<string, unknown>,
+  imageFieldPairs: [string, string][],
+  className: string,
+): HTMLPictureElement | undefined {
+  const imageUrls = getImageUrls(source, imageFieldPairs);
+  if (!imageUrls) {
+    return undefined;
+  }
+
+  const picture = document.createElement("picture");
+  picture.className = `api-icon ${className}`;
+  picture.setAttribute("aria-hidden", "true");
+  if (imageUrls.webpUrl) {
+    const source = document.createElement("source");
+    source.type = "image/webp";
+    source.srcset = imageUrls.webpUrl;
+    picture.append(source);
+  }
+
+  const image = document.createElement("img");
+  image.src = imageUrls.fallbackUrl;
+  image.alt = "";
+  image.width = 40;
+  image.height = 40;
+  image.loading = "lazy";
+  image.decoding = "async";
+  picture.append(image);
+  return picture;
+}
+
+function createAssetIcon(
+  asset: GameAsset,
+  className = "build-item-icon",
+): HTMLPictureElement | undefined {
+  return createApiIcon(
+    asset.raw,
+    [
+      ["shop_image_webp", "shop_image"],
+      ["image_webp", "image"],
+    ],
+    className,
+  );
+}
+
+function createHeroIcon(
+  hero: Hero,
+  className: string,
+): HTMLPictureElement | undefined {
+  return createApiIcon(
+    hero.images,
+    [
+      ["icon_image_small_webp", "icon_image_small"],
+      ["icon_hero_card_webp", "icon_hero_card"],
+    ],
+    className,
+  );
 }
 
 function hasUsefulPropertyValue(value: unknown): boolean {
@@ -876,6 +1058,10 @@ function renderHeroAnalysis(
 ): void {
   buildHeroStats.replaceChildren(createSectionHeading("Starting stats"));
   const startingStats = Object.entries(hero.startingStats);
+  const inlineGrowthFields: Record<string, string> = {
+    max_health: "MODIFIER_VALUE_BASE_HEALTH_FROM_LEVEL",
+    light_melee_damage: "MODIFIER_VALUE_BASE_MELEE_DAMAGE_FROM_LEVEL",
+  };
   if (startingStats.length > 0) {
     const grid = document.createElement("div");
     grid.className = "data-chip-grid";
@@ -885,15 +1071,20 @@ function renderHeroAnalysis(
         isRecord(stat) && typeof stat.display_stat_name === "string"
           ? stat.display_stat_name
           : undefined;
+      const growth = getStartingStatGrowth(hero, key);
       grid.append(
         createDataChip(
-          displayName ? formatLabel(displayName) : formatLabel(key),
+          displayName ? formatHeroStatName(displayName) : formatLabel(key),
           compactValue(value),
           [
             `API field: ${key}`,
             ...(displayName ? [`API display name: ${displayName}`] : []),
             `Value: ${formatApiValue(value)}`,
+            ...(growth
+              ? [`Per-level growth: ${growth.text}`, growth.tooltip]
+              : []),
           ],
+          growth?.text,
         ),
       );
     }
@@ -902,41 +1093,82 @@ function renderHeroAnalysis(
     appendMessage(buildHeroStats, "No starting stats returned.");
   }
 
-  buildHeroScaling.replaceChildren(createSectionHeading("Scaling stats"));
+  buildHeroScaling.replaceChildren(
+    createSectionHeading("Scales with Spirit or other stats"),
+  );
   const scalingStats = Object.entries(hero.scalingStats);
   if (scalingStats.length > 0) {
     const grid = document.createElement("div");
     grid.className = "data-chip-grid";
     for (const [key, value] of scalingStats) {
+      const isScalingRule = isRecord(value);
+      const scalingStat =
+        isScalingRule && typeof value.scaling_stat === "string"
+          ? value.scaling_stat
+          : undefined;
+      const scale =
+        isScalingRule && value.scale !== undefined ? value.scale : undefined;
+      const relationship =
+        scalingStat && scale !== undefined
+          ? `${formatHeroStatName(scalingStat)} × ${formatApiValue(scale)}`
+          : compactValue(value);
       grid.append(
-        createDataChip(formatLabel(key), compactValue(value), [
-          `API field: ${key}`,
-          `Value: ${formatApiValue(value)}`,
-        ]),
+        createDataChip(
+          formatHeroStatName(key),
+          relationship,
+          [
+            `API target stat: ${key}`,
+            ...(scalingStat
+              ? [
+                  `Scales with: ${formatHeroStatName(scalingStat)}`,
+                  `API scaling stat: ${scalingStat}`,
+                ]
+              : []),
+            ...(scale !== undefined ? [`API scale value: ${formatApiValue(scale)}`] : []),
+            `Raw API value: ${formatApiValue(value)}`,
+          ],
+          undefined,
+          scalingStat ? "data-chip-scaling-value" : "",
+        ),
       );
     }
     buildHeroScaling.append(grid);
   } else {
-    appendMessage(buildHeroScaling, "No separate scaling stats.");
+    appendMessage(buildHeroScaling, "No Spirit or attribute scaling declared.");
   }
 
-  buildHeroScaling.append(createSectionHeading("Standard per-level upgrades"));
-  const levelUpgrades = Object.entries(hero.standardLevelUpUpgrades)
-    .filter(([, value]) => hasUsefulPropertyValue(value));
+  buildHeroScaling.append(createSectionHeading("Per-level (boon) growth"));
+  const inlineGrowthKeys = new Set(Object.values(inlineGrowthFields));
+  const growthLabels: Record<string, string> = {
+    MODIFIER_VALUE_BASE_BULLET_DAMAGE_FROM_LEVEL: "Bullet Damage",
+    MODIFIER_VALUE_BOON_COUNT: "Boon Count",
+    MODIFIER_VALUE_TECH_POWER: "Spirit Power",
+  };
+  const levelUpgrades = Object.entries(hero.standardLevelUpUpgrades).filter(
+    ([key, value]) =>
+      hasUsefulPropertyValue(value) && !inlineGrowthKeys.has(key),
+  );
   if (levelUpgrades.length > 0) {
     const grid = document.createElement("div");
     grid.className = "data-chip-grid";
     for (const [key, value] of levelUpgrades) {
+      const label =
+        growthLabels[key] ??
+        formatLabel(key.replace(/^MODIFIER_VALUE_/, ""));
+      const growth = `${formatGrowthValue(value)} / level`;
       grid.append(
-        createDataChip(formatLabel(key), compactValue(value), [
-          `API field: ${key}`,
-          `Reported per-level value: ${formatApiValue(value)}`,
-        ]),
+        createDataChip(
+          label,
+          growth,
+          [`API field: ${key}`, `Reported per-level value: ${formatApiValue(value)}`],
+          undefined,
+          "data-chip-growth-value",
+        ),
       );
     }
     buildHeroScaling.append(grid);
   } else {
-    appendMessage(buildHeroScaling, "No standard per-level upgrades.");
+    appendMessage(buildHeroScaling, "No additional per-level growth returned.");
   }
 
   const abilities = Object.entries(hero.items).filter(
@@ -965,9 +1197,11 @@ function renderHeroAnalysis(
     slotElement.textContent = slotLabel;
     row.append(slotElement);
     if (asset) {
-      row.append(
-        createHoverInfo(name, renderAssetContent(asset, "ability")),
-      );
+      const icon = createAssetIcon(asset, "ability-icon");
+      if (icon) {
+        row.append(icon);
+      }
+      row.append(createHoverInfo(name, renderAssetContent(asset, "ability")));
     } else {
       const nameElement = document.createElement("span");
       nameElement.className = "unresolved-name";
@@ -1021,6 +1255,9 @@ function renderBuildSections(
       `${section.name} (${itemCount} ${itemCount === 1 ? "item" : "items"})`,
       "build-item-section",
     );
+    if (section.optional) {
+      sectionDetails.classList.add("build-item-section--optional");
+    }
     const sectionSummary = sectionDetails.querySelector("summary");
     if (sectionSummary) {
       const sectionName = document.createElement("span");
@@ -1034,7 +1271,15 @@ function renderBuildSections(
       const sectionCount = document.createElement("span");
       sectionCount.className = "build-section-count";
       sectionCount.textContent = `(${itemCount} ${itemCount === 1 ? "item" : "items"})`;
-      sectionSummary.replaceChildren(sectionName, sectionCount);
+      const summaryContent: HTMLElement[] = [sectionName];
+      if (section.optional) {
+        const optionalLabel = document.createElement("span");
+        optionalLabel.className = "build-section-optional-label";
+        optionalLabel.textContent = "Optional";
+        summaryContent.push(optionalLabel);
+      }
+      summaryContent.push(sectionCount);
+      sectionSummary.replaceChildren(...summaryContent);
     }
     if (section.description?.trim()) {
       const description = document.createElement("p");
@@ -1065,6 +1310,10 @@ function renderBuildSections(
         const extraRows: [string, string][] = [];
         if (item.annotation) {
           extraRows.push(["Build note", item.annotation]);
+        }
+        const icon = createAssetIcon(asset);
+        if (icon) {
+          row.append(icon);
         }
         row.append(
           createHoverInfo(
@@ -1145,13 +1394,20 @@ function renderAbilityOrder(
         extraRows.push(["Annotation", step.annotation]);
       }
       if (asset) {
-        listItem.append(
+        const nameGroup = document.createElement("span");
+        nameGroup.className = "ability-order-name";
+        const icon = createAssetIcon(asset, "ability-icon");
+        if (icon) {
+          nameGroup.append(icon);
+        }
+        nameGroup.append(
           createHoverInfo(
             name,
             renderAssetContent(asset, "ability", extraRows),
             "ability-order-tooltip",
           ),
         );
+        listItem.append(nameGroup);
       } else {
         const unresolvedName = document.createElement("span");
         unresolvedName.className = "unresolved-name";
@@ -1207,6 +1463,17 @@ function renderBuildLookup(
     }
   }
   const buildRows = createDefinitionList(summaryEntries);
+  const heroLabel = Array.from(buildRows.querySelectorAll("dt")).find(
+    (term) => term.textContent === "Hero",
+  );
+  const heroValue = heroLabel?.nextElementSibling;
+  if (heroValue) {
+    const heroName = document.createElement("span");
+    heroName.textContent = hero.name;
+    const icon = createHeroIcon(hero, "hero-summary-icon");
+    heroValue.classList.add("hero-summary-value");
+    heroValue.replaceChildren(...(icon ? [icon, heroName] : [heroName]));
+  }
   buildLookupDetails.replaceChildren(...Array.from(buildRows.childNodes));
 
   const description = build.heroBuild.description;
@@ -1257,6 +1524,17 @@ checkButton.addEventListener("click", async () => {
   }
 });
 
+buildLookupId.addEventListener("input", () => {
+  if (heroSelectionWasAutoDetected) {
+    buildLookupHero.value = "";
+    heroSelectionWasAutoDetected = false;
+  }
+});
+
+buildLookupHero.addEventListener("change", () => {
+  heroSelectionWasAutoDetected = false;
+});
+
 buildLookupForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   buildLookupResult.hidden = true;
@@ -1269,11 +1547,12 @@ buildLookupForm.addEventListener("submit", async (event) => {
   }
 
   try {
-    const selectedHero = availableHeroes.find(
-      (hero) => hero.id === Number(buildLookupHero.value),
-    );
-    if (!selectedHero) {
-      throw new Error("Select a hero before looking up a build.");
+    const selectedHeroId = buildLookupHero.value;
+    const selectedHero = selectedHeroId
+      ? availableHeroes.find((hero) => hero.id === Number(selectedHeroId))
+      : undefined;
+    if (selectedHeroId && !selectedHero) {
+      throw new Error("The selected hero is not in the loaded hero catalog.");
     }
 
     const buildId = Number(buildLookupId.value);
@@ -1292,19 +1571,26 @@ buildLookupForm.addEventListener("submit", async (event) => {
     if (build.buildId !== buildId) {
       throw new Error(`The API returned build ID ${build.buildId} instead.`);
     }
-    if (build.heroId !== selectedHero.id) {
-      const actualHero = availableHeroes.find(
-        (hero) => hero.id === build.heroId,
-      );
+    const actualHero = availableHeroes.find((hero) => hero.id === build.heroId);
+    if (!actualHero) {
       throw new Error(
-        `Build ${buildId} belongs to ${actualHero?.name ?? `hero ID ${build.heroId}`}, not ${selectedHero.name}.`,
+        `Build ${buildId} belongs to hero ID ${build.heroId}, which is not in the loaded hero catalog.`,
+      );
+    }
+    if (selectedHero && build.heroId !== selectedHero.id) {
+      throw new Error(
+        `Build ${buildId} belongs to ${actualHero.name}, not ${selectedHero.name}.`,
       );
     }
 
-    const assets = await resolveGameAssets(build, selectedHero);
-    renderBuildLookup(build, selectedHero, assets);
+    const assets = await resolveGameAssets(build, actualHero);
+    renderBuildLookup(build, actualHero, assets);
+    buildLookupHero.value = String(actualHero.id);
+    heroSelectionWasAutoDetected = !selectedHero;
     buildLookupStatus.dataset.state = "success";
-    buildLookupStatus.textContent = `Loaded build ${build.buildId} for ${selectedHero.name}.`;
+    buildLookupStatus.textContent =
+      `Loaded build ${build.buildId} for ${actualHero.name}.` +
+      (selectedHero ? "" : " Hero auto-detected from build ID.");
   } catch (error) {
     buildLookupStatus.dataset.state = "error";
     buildLookupStatus.textContent =
