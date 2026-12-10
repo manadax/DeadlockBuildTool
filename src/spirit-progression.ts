@@ -27,6 +27,8 @@ export type SpiritPurchase = {
   percentSpiritPower: number;
   conditionalFlatSpiritPower?: number;
   conditionalPercentSpiritPower?: number;
+  statModifiers?: Record<string, number>;
+  conditionalStatModifiers?: Record<string, number>;
   included: boolean;
   replaceItemId?: string | null;
 };
@@ -43,6 +45,9 @@ export type SpiritProgressionPoint = {
   conditionalPercentItemSpiritPower: number;
   conditionalSpiritPower: number;
   spiritPowerContributions: SpiritPowerContribution[];
+  heldItems: SpiritPurchase[];
+  investedWeaponSouls: number;
+  investedVitalitySouls: number;
   itemSlots: number;
   activeItemSlots: number;
   purchases: string[];
@@ -244,7 +249,11 @@ export function conditionalSpiritModifiersFromAsset(
     for (const section of tooltipSections) {
       if (
         !isRecord(section) ||
-        section.section_type === "innate"
+          !["passive", "conditional"].includes(
+            typeof section.section_type === "string"
+              ? section.section_type
+              : "",
+          )
       ) {
         continue;
       }
@@ -489,6 +498,8 @@ export function calculateSpiritProgression(
   const sortedEventSouls = Array.from(eventSouls).sort((a, b) => a - b);
   const heldPurchases = new Map<string, SpiritPurchase>();
   let investedSpiritSouls = 0;
+  let investedWeaponSouls = 0;
+  let investedVitalitySouls = 0;
   let nextPurchase = 0;
 
   const points = sortedEventSouls.map((souls) => {
@@ -504,6 +515,10 @@ export function calculateSpiritProgression(
       heldPurchases.set(step.purchase.id, step.purchase);
       if (step.purchase.itemSlotType === "spirit") {
         investedSpiritSouls += step.cost;
+      } else if (step.purchase.itemSlotType === "weapon") {
+        investedWeaponSouls += step.cost;
+      } else if (step.purchase.itemSlotType === "vitality") {
+        investedVitalitySouls += step.cost;
       }
       nextPurchase += 1;
     }
@@ -599,6 +614,9 @@ export function calculateSpiritProgression(
       conditionalPercentItemSpiritPower,
       conditionalSpiritPower,
       spiritPowerContributions,
+      heldItems: Array.from(heldPurchases.values()),
+      investedWeaponSouls,
+      investedVitalitySouls,
       itemSlots: heldPurchases.size,
       activeItemSlots: Array.from(heldPurchases.values()).filter(
         (purchase) => purchase.isActiveItem,

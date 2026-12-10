@@ -11,6 +11,16 @@ import {
   type SpiritProgressionRules,
   type SpiritPurchase,
 } from "./spirit-progression";
+import {
+  calculateCombatStatPoints,
+  combatStatRulesFromHero,
+  getAbilityPropertyScale,
+  itemStatModifiersFromAsset,
+  isCombatStatAxis,
+  type AbilityPropertyScale,
+  type CombatStatPoint,
+  type CombatStatRules,
+} from "./stat-progression";
 
 const apiBaseUrl = "https://api.deadlock-api.com";
 const heroStatLabels: Record<string, string> = {
@@ -155,6 +165,10 @@ type ProgressionTimelinePurchase = Omit<SpiritPurchase, "price"> & {
   modifierError: string | null;
 };
 
+type ProgressionGraphPoint = CombatStatPoint & {
+  details: string[];
+};
+
 type PurchaseDropLocation = {
   destination: "purchase-order" | "optional-items";
   list: HTMLOListElement;
@@ -177,6 +191,7 @@ const gameAssetCache = new Map<string, GameAsset | null>();
 let progressionAbilityAssets = new Map<string, GameAsset>();
 let currentSpiritRules: SpiritProgressionRules | null = null;
 let currentSpiritRulesError: string | null = null;
+let currentCombatStatRules: CombatStatRules | null = null;
 let currentProgressionPurchases: ProgressionTimelinePurchase[] = [];
 let currentProgressionOrder: string[] = [];
 let currentCapacityBlockedPurchaseIds = new Set<string>();
@@ -389,9 +404,10 @@ async function resolveGameAssets(
   build: CommunityBuild,
   hero: Hero,
 ): Promise<Map<string, GameAsset | null>> {
-  const heroAbilityIds = Object.entries(hero.items)
+  const heroAssetIds = Object.entries(hero.items)
     .filter(([slot, value]) =>
-      /^(ability_innate\d+|signature\d+)$/.test(slot) &&
+      (/^(ability_innate\d+|signature\d+)$/.test(slot) ||
+        slot === "weapon_primary") &&
       typeof value === "string" &&
       value.length > 0,
     )
@@ -402,7 +418,7 @@ async function resolveGameAssets(
     ),
     ...build.abilityOrder.map((step) => String(step.assetId)),
   ];
-  const identifiers = Array.from(new Set([...heroAbilityIds, ...buildAssetIds]));
+  const identifiers = Array.from(new Set([...heroAssetIds, ...buildAssetIds]));
   const uncachedIds = identifiers.filter(
     (identifier) => !gameAssetCache.has(identifier.toLowerCase()),
   );
@@ -1102,36 +1118,40 @@ function getNumericAbilityProperties(
     return [];
   }
 
-  return Object.entries(asset.raw.properties).flatMap(([key, value]) => {
-    if (!isRecord(value)) {
-      return [];
-    }
+  return Object.entries(asset.raw.properties)
+    .flatMap(([key, value]) => {
+      if (!isRecord(value)) {
+        return [];
+      }
 
-    const rawValue = value.value;
-    const hasNumericValue =
-      typeof rawValue === "number"
-        ? Number.isFinite(rawValue)
-        : typeof rawValue === "string" &&
-          rawValue.trim().length > 0 &&
-          Number.isFinite(Number.parseFloat(rawValue));
-    const hasScalingFunction = isRecord(value.scale_function);
-    if (
-      (!hasNumericValue || !hasUsefulPropertyValue(rawValue)) &&
-      !hasScalingFunction
-    ) {
-      return [];
-    }
-
-    return [
-      {
-        key,
-        label:
-          typeof value.label === "string" && value.label.trim()
-            ? value.label
-            : formatLabel(key),
-      },
-    ];
-  });
+      const rawValue = value.value;
+      const hasNumericValue =
+        typeof rawValue === "number"
+          ? Number.isFinite(rawValue)
+          : typeof rawValue === "string" &&
+            rawValue.trim().length > 0 &&
+            Number.isFinite(Number.parseFloat(rawValue));
+      const hasScalingFunction = isRecord(value.scale_function);
+      if (
+        (!hasNumericValue || !hasUsefulPropertyValue(rawValue)) &&
+        !hasScalingFunction
+      ) {
+        return [];
+      }
+      return [
+        {
+          key,
+          label:
+            typeof value.label === "string" && value.label.trim()
+              ? value.label
+              : formatLabel(key),
+        },
+      ];
+    })
+    .filter(
+      ({ key }) =>
+        typeof getAbilityPropertyScale(asset.raw, key) !== "string",
+    );
 }
 
 function renderAssetMetadata(
@@ -1625,6 +1645,8 @@ function toSpiritPurchase(
     percentSpiritPower: purchase.percentSpiritPower,
     conditionalFlatSpiritPower: purchase.conditionalFlatSpiritPower,
     conditionalPercentSpiritPower: purchase.conditionalPercentSpiritPower,
+    statModifiers: purchase.statModifiers,
+    conditionalStatModifiers: purchase.conditionalStatModifiers,
     included: purchase.included,
     replaceItemId: purchase.replaceItemId,
   };
@@ -2244,6 +2266,12 @@ function renderPurchaseTimeline(
     const conditionalModifiers = asset
       ? conditionalSpiritModifiersFromAsset(asset.raw)
       : { flat: 0, percent: 0, error: null };
+    const statModifiers = asset
+      ? itemStatModifiersFromAsset(asset.raw, ["innate"])
+      : {};
+    const conditionalStatModifiers = asset
+      ? itemStatModifiersFromAsset(asset.raw, ["passive", "conditional"])
+      : {};
     const tier =
       asset && typeof asset.raw.item_tier === "number"
         ? asset.raw.item_tier
@@ -2275,7 +2303,9 @@ function renderPurchaseTimeline(
       percentSpiritPower: modifiers.percent,
       conditionalFlatSpiritPower: conditionalModifiers.flat,
       conditionalPercentSpiritPower: conditionalModifiers.percent,
-      modifierError: modifiers.error,
+      statModifiers,
+      conditionalStatModifiers,
+      modifierError: modifiers.error ?? conditionalModifiers.error,
       included: !section.optional,
     };
   });
@@ -2296,22 +2326,23 @@ function renderSpiritProgressionGraph(): void {
   progressionChart.replaceChildren();
   progressionZoomReset.hidden =
     progressionZoomX <= 1.001 && progressionZoomY <= 1.001;
-  if (progressionYAxis.value !== "spirit-power") {
-    appendMessage(
-      progressionChart,
-      "Spirit Power is the only calculated Y-axis in this MVP.",
-    );
+  const selectedAxis = progressionYAxis.value;
+  if (
+    selectedAxis !== "spirit-power" &&
+    !isCombatStatAxis(selectedAxis)
+  ) {
+    appendMessage(progressionChart, "The selected graph stat is unsupported.");
     return;
   }
   if (currentSpiritRulesError) {
     appendMessage(
       progressionChart,
-      `Spirit Power data unavailable: ${currentSpiritRulesError}`,
+      `Stat progression data unavailable: ${currentSpiritRulesError}`,
     );
     return;
   }
   if (!currentSpiritRules) {
-    appendMessage(progressionChart, "Load a build to calculate Spirit Power.");
+    appendMessage(progressionChart, "Load a build to calculate stat progression.");
     return;
   }
 
@@ -2345,21 +2376,21 @@ function renderSpiritProgressionGraph(): void {
     if (purchase.cost === undefined) {
       appendMessage(
         progressionChart,
-        `Cannot calculate Spirit Power: ${purchase.name} has no supported tier cost.`,
+        `Cannot calculate ${selectedAxis}: ${purchase.name} has no supported tier cost.`,
       );
       return;
     }
     if (!["weapon", "vitality", "spirit"].includes(purchase.itemSlotType ?? "")) {
       appendMessage(
         progressionChart,
-        `Cannot calculate Spirit investment: ${purchase.name} has an unknown item category.`,
+        `Cannot calculate investment: ${purchase.name} has an unknown item category.`,
       );
       return;
     }
     if (purchase.modifierError) {
       appendMessage(
         progressionChart,
-        `Cannot calculate Spirit Power: ${purchase.name}: ${purchase.modifierError}`,
+        `Cannot calculate ${selectedAxis}: ${purchase.name}: ${purchase.modifierError}`,
       );
       return;
     }
@@ -2376,12 +2407,111 @@ function renderSpiritProgressionGraph(): void {
   } catch (error) {
     appendMessage(
       progressionChart,
-      `Spirit Power graph could not be calculated: ${error instanceof Error ? error.message : String(error)}`,
+      `${selectedAxis} graph could not be calculated: ${error instanceof Error ? error.message : String(error)}`,
     );
     return;
   }
 
-  const points = result.points;
+  const axisLabel =
+    selectedAxis === "ability-property"
+      ? progressionYAxisLabel.textContent || "Ability property"
+      : progressionYAxis.selectedOptions[0]?.label ?? selectedAxis;
+  let axisUnit =
+    selectedAxis === "fire-rate"
+      ? "shots/s"
+      : selectedAxis === "gun-damage"
+        ? "damage/bullet"
+        : selectedAxis === "movement-speed"
+          ? "m/s"
+          : ["bullet-resist", "spirit-resist"].includes(selectedAxis)
+            ? "%"
+            : ["max-health", "bullet-ehp", "spirit-ehp"].includes(selectedAxis)
+              ? "HP"
+              : "";
+  if (selectedAxis === "ability-property") {
+    const asset = progressionAbilityAssets.get(progressionAbility.value);
+    const properties = asset?.raw.properties;
+    const property = isRecord(properties)
+      ? properties[progressionAbilityProperty.value]
+      : undefined;
+    if (isRecord(property) && typeof property.postfix === "string") {
+      axisUnit = property.postfix;
+    }
+  }
+  const formatAxisValue = (value: number) =>
+    `${value.toFixed(1)}${axisUnit ? ` ${axisUnit}` : ""}`;
+  let points: ProgressionGraphPoint[];
+  if (selectedAxis === "spirit-power") {
+    points = result.points.map((point) => ({
+      souls: point.souls,
+      value: point.spiritPower,
+      conditionalValue: point.conditionalSpiritPower,
+      contributions: point.spiritPowerContributions.map((contribution) => ({
+        id: contribution.id,
+        name: contribution.name,
+        value: contribution.spiritPower,
+        conditionalValue: contribution.conditionalSpiritPower,
+      })),
+      purchases: point.purchases,
+      boons: point.boons,
+      itemSlots: point.itemSlots,
+      activeItemSlots: point.activeItemSlots,
+      details: [
+        `${point.boons} boon${point.boons === 1 ? "" : "s"}`,
+        `${point.spiritInvestment} Spirit investment`,
+        `${point.flatItemSpiritPower} flat item Spirit`,
+        `${point.percentItemSpiritPower}% item Spirit modifier`,
+        `${point.conditionalFlatItemSpiritPower} additional flat Spirit if conditions are met`,
+        `${point.conditionalPercentItemSpiritPower}% additional item Spirit if conditions are met`,
+      ],
+    }));
+  } else {
+    if (!currentCombatStatRules) {
+      appendMessage(progressionChart, "Hero stat data is unavailable.");
+      return;
+    }
+
+    let abilityScale: AbilityPropertyScale | undefined;
+    if (selectedAxis === "ability-property") {
+      const asset = progressionAbilityAssets.get(progressionAbility.value);
+      const propertyKey = progressionAbilityProperty.value;
+      if (!asset || !propertyKey) {
+        appendMessage(
+          progressionChart,
+          "Select an ability and numeric property to calculate its progression.",
+        );
+        return;
+      }
+      const propertyScale = getAbilityPropertyScale(asset.raw, propertyKey);
+      if (typeof propertyScale === "string") {
+        appendMessage(progressionChart, propertyScale);
+        return;
+      }
+      abilityScale = propertyScale;
+    }
+
+    try {
+      points = calculateCombatStatPoints(
+        currentCombatStatRules,
+        result.points,
+        selectedAxis,
+        abilityScale,
+      ).map((point) => ({
+        ...point,
+        details: point.contributions.map(
+          (contribution) =>
+            `${contribution.name}: ${formatAxisValue(contribution.value)}`,
+        ),
+      }));
+    } catch (error) {
+      appendMessage(
+        progressionChart,
+        `${axisLabel} graph could not be calculated: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return;
+    }
+  }
+
   const namespace = "http://www.w3.org/2000/svg";
   const width = 1000;
   const height = 460;
@@ -2399,20 +2529,21 @@ function renderSpiritProgressionGraph(): void {
     minSouls +
     (fullSoulsRange - visibleSoulsRange) * progressionZoomCenterX;
   const visibleMaxSouls = visibleMinSouls + visibleSoulsRange;
-  const minPower = Math.min(
-    0,
-    ...points.flatMap((point) => [
-      point.spiritPower,
-      point.conditionalSpiritPower,
-    ]),
-  );
-  const maxPower = Math.max(
-    minPower + 1,
-    ...points.flatMap((point) => [
-      point.spiritPower,
-      point.conditionalSpiritPower,
-    ]),
-  );
+  const chartYValues = points.flatMap((point) => {
+    let baseStack = 0;
+    let conditionalStack = point.value;
+    return [
+      point.value,
+      point.conditionalValue,
+      ...point.contributions.flatMap((contribution) => {
+        baseStack += contribution.value;
+        conditionalStack += contribution.conditionalValue;
+        return [baseStack, conditionalStack];
+      }),
+    ];
+  });
+  const minPower = Math.min(0, ...chartYValues);
+  const maxPower = Math.max(minPower + 1, ...chartYValues);
   const fullPowerRange = maxPower - minPower;
   const visiblePowerRange = fullPowerRange / progressionZoomY;
   const visibleMinPower =
@@ -2438,7 +2569,7 @@ function renderSpiritProgressionGraph(): void {
   svg.setAttribute("role", "img");
   svg.setAttribute(
     "aria-label",
-    `Spirit Power from ${Math.round(visibleMinSouls).toLocaleString("en-US")} to ${Math.round(visibleMaxSouls).toLocaleString("en-US")} souls and ${visibleMinPower.toFixed(1)} to ${visibleMaxPower.toFixed(1)} Spirit Power. Scroll to zoom both axes; drag to pan.`,
+    `${axisLabel} from ${Math.round(visibleMinSouls).toLocaleString("en-US")} to ${Math.round(visibleMaxSouls).toLocaleString("en-US")} souls and ${visibleMinPower.toFixed(1)} to ${visibleMaxPower.toFixed(1)}. Scroll to zoom both axes; drag to pan.`,
   );
   svg.addEventListener(
     "wheel",
@@ -2669,7 +2800,7 @@ function renderSpiritProgressionGraph(): void {
         "text-anchor": "end",
         class: "progression-chart-tick",
       },
-      power.toFixed(1),
+      formatAxisValue(power),
     );
   }
 
@@ -2721,24 +2852,24 @@ function renderSpiritProgressionGraph(): void {
   ];
   const contributionNames = new Map<string, string>();
   for (const point of points) {
-    for (const contribution of point.spiritPowerContributions) {
+    for (const contribution of point.contributions) {
       contributionNames.set(contribution.id, contribution.name);
     }
   }
   const sourceIds = Array.from(contributionNames.keys()).filter((id) =>
     points.some((point) =>
-      point.spiritPowerContributions.some(
+      point.contributions.some(
         (contribution) =>
-          contribution.id === id && contribution.spiritPower !== 0,
+          contribution.id === id && contribution.value !== 0,
       ),
     ),
   );
   const conditionalIds = Array.from(contributionNames.keys()).filter((id) =>
     points.some((point) =>
-      point.spiritPowerContributions.some(
+      point.contributions.some(
         (contribution) =>
           contribution.id === id &&
-          contribution.conditionalSpiritPower !== 0,
+          contribution.conditionalValue !== 0,
       ),
     ),
   );
@@ -2746,7 +2877,7 @@ function renderSpiritProgressionGraph(): void {
     point: (typeof points)[number],
     id: string,
   ) =>
-    point.spiritPowerContributions.find(
+    point.contributions.find(
       (contribution) => contribution.id === id,
     );
   const areaPath = (lower: number[], upper: number[]): string => {
@@ -2808,13 +2939,13 @@ function renderSpiritProgressionGraph(): void {
       },
     );
     const title = document.createElementNS(namespace, "title");
-    title.textContent = `${name}: ${values.at(-1)?.toFixed(1) ?? "0.0"} Spirit Power at budget`;
+    title.textContent = `${name}: ${formatAxisValue(values.at(-1) ?? 0)} ${axisLabel} at budget`;
     area.append(title);
   };
   let baseStack = points.map(() => 0);
   sourceIds.forEach((id, index) => {
     const values = points.map(
-      (point) => contributionFor(point, id)?.spiritPower ?? 0,
+      (point) => contributionFor(point, id)?.value ?? 0,
     );
     const upper = baseStack.map((value, pointIndex) =>
       value + (values[pointIndex] ?? 0),
@@ -2829,10 +2960,10 @@ function renderSpiritProgressionGraph(): void {
     );
     baseStack = upper;
   });
-  let conditionalStack = points.map((point) => point.spiritPower);
+  let conditionalStack = points.map((point) => point.value);
   conditionalIds.forEach((id, index) => {
     const values = points.map(
-      (point) => contributionFor(point, id)?.conditionalSpiritPower ?? 0,
+      (point) => contributionFor(point, id)?.conditionalValue ?? 0,
     );
     const upper = conditionalStack.map((value, pointIndex) =>
       value + (values[pointIndex] ?? 0),
@@ -2853,13 +2984,13 @@ function renderSpiritProgressionGraph(): void {
     const pathData = roundedPath(
       points.flatMap((point, index) => {
         if (index === 0) {
-          return [{ x: x(point.souls), y: y(point.spiritPower) }];
+          return [{ x: x(point.souls), y: y(point.value) }];
         }
         const previousPoint = points[index - 1];
         return previousPoint
           ? [
-              { x: x(point.souls), y: y(previousPoint.spiritPower) },
-              { x: x(point.souls), y: y(point.spiritPower) },
+              { x: x(point.souls), y: y(previousPoint.value) },
+              { x: x(point.souls), y: y(point.value) },
             ]
           : [];
       }),
@@ -2873,15 +3004,16 @@ function renderSpiritProgressionGraph(): void {
 
     const hasConditionalModifier = points.some(
       (point) =>
-        point.conditionalFlatItemSpiritPower !== 0 ||
-        point.conditionalPercentItemSpiritPower !== 0,
+      point.contributions.some(
+        (contribution) => contribution.conditionalValue !== 0,
+      ),
     );
     if (hasConditionalModifier) {
       const conditionalPathData = roundedPath(
         points.flatMap((point, index) => {
           if (index === 0) {
             return [
-              { x: x(point.souls), y: y(point.conditionalSpiritPower) },
+              { x: x(point.souls), y: y(point.conditionalValue) },
             ];
           }
           const previousPoint = points[index - 1];
@@ -2889,9 +3021,9 @@ function renderSpiritProgressionGraph(): void {
             ? [
                 {
                   x: x(point.souls),
-                  y: y(previousPoint.conditionalSpiritPower),
+                  y: y(previousPoint.conditionalValue),
                 },
-                { x: x(point.souls), y: y(point.conditionalSpiritPower) },
+                { x: x(point.souls), y: y(point.conditionalValue) },
               ]
             : [];
         }),
@@ -2920,14 +3052,11 @@ function renderSpiritProgressionGraph(): void {
 
     const tooltip = [
       `${point.souls.toLocaleString("en-US")} net worth`,
-      `${point.spiritPower.toFixed(1)} Spirit Power`,
-      `${point.boons} boon${point.boons === 1 ? "" : "s"}`,
-      `${point.spiritInvestment} Spirit investment`,
-      `${point.flatItemSpiritPower} flat item Spirit`,
-      `${point.percentItemSpiritPower}% item Spirit modifier`,
-      `${point.conditionalFlatItemSpiritPower} additional flat Spirit if conditions are met`,
-      `${point.conditionalPercentItemSpiritPower}% additional item Spirit if conditions are met`,
-      `${point.conditionalSpiritPower.toFixed(1)} Spirit Power if conditions are met`,
+      `${formatAxisValue(point.value)} ${axisLabel}`,
+      ...point.details,
+      ...(point.conditionalValue !== point.value
+        ? [`${formatAxisValue(point.conditionalValue)} ${axisLabel} if conditions are met`]
+        : []),
       `${point.itemSlots}/${MAX_ITEM_SLOTS} item slots`,
       `${point.activeItemSlots}/${MAX_ACTIVE_ITEM_SLOTS} active item slots`,
       ...(point.purchases.length > 0
@@ -2940,7 +3069,7 @@ function renderSpiritProgressionGraph(): void {
         event === "item"
           ? addElement("rect", {
               x: String(x(point.souls) + offset - 3.5),
-              y: String(y(point.spiritPower) - 3.5),
+              y: String(y(point.value) - 3.5),
               width: "7",
               height: "7",
               class: "progression-chart-point progression-chart-point--item",
@@ -2948,7 +3077,7 @@ function renderSpiritProgressionGraph(): void {
             })
           : addElement("circle", {
               cx: String(x(point.souls) + offset),
-              cy: String(y(point.spiritPower)),
+              cy: String(y(point.value)),
               r: "3.5",
               class: `progression-chart-point progression-chart-point--${event}`,
               "clip-path": "url(#progression-chart-plot-clip)",
@@ -2963,7 +3092,7 @@ function renderSpiritProgressionGraph(): void {
   const legend = document.createElement("div");
   legend.className = "progression-chart-legend";
   legend.setAttribute("role", "group");
-  legend.setAttribute("aria-label", "Graph event legend");
+  legend.setAttribute("aria-label", "Stat contribution and graph event legend");
   const appendContributionLegend = (
     label: string,
     color: string,
@@ -3010,6 +3139,13 @@ function renderSpiritProgressionGraph(): void {
     legend.append(entry);
   }
   progressionChart.append(svg, legend);
+  if (selectedAxis === "ability-property") {
+    const note = document.createElement("p");
+    note.className = "progression-stat-note";
+    note.textContent =
+      "Ability-point upgrades are not assigned to a net-worth threshold and are not included.";
+    progressionChart.append(note);
+  }
   const capacityWarnings = [
     result.itemLimitReachedAt
       ? `12-item limit reached before ${result.itemLimitReachedAt}. Replace an item or skip purchases to continue.`
@@ -3104,7 +3240,7 @@ function populateProgressionAbilityProperties(): void {
   const propertyOptions = asset ? getNumericAbilityProperties(asset) : [];
   if (propertyOptions.length === 0) {
     const emptyOption = document.createElement("option");
-    emptyOption.textContent = "No numeric properties available";
+    emptyOption.textContent = "No supported numeric properties available";
     emptyOption.disabled = true;
     emptyOption.selected = true;
     progressionAbilityProperty.replaceChildren(emptyOption);
@@ -3299,6 +3435,15 @@ function renderBuildLookup(
   const spiritRules = getHeroSpiritRules(hero);
   currentSpiritRules = spiritRules.rules ?? null;
   currentSpiritRulesError = spiritRules.error ?? null;
+  const primaryWeaponId = hero.items.weapon_primary;
+  const primaryWeapon =
+    typeof primaryWeaponId === "string"
+      ? assets.get(primaryWeaponId) ?? null
+      : null;
+  currentCombatStatRules = combatStatRulesFromHero(
+    hero,
+    primaryWeapon?.raw ?? null,
+  );
   renderHeroAnalysis(hero, assets);
   populateProgressionAbilityOptions(hero, assets);
   renderBuildSections(build.sections, assets);
@@ -3360,6 +3505,8 @@ progressionBudget.addEventListener("input", () => {
 progressionYAxis.addEventListener("change", () => {
   progressionAbilityControls.hidden =
     progressionYAxis.value !== "ability-property";
+  progressionZoomY = 1;
+  progressionZoomCenterY = 0.5;
   updateProgressionYAxisLabel();
   renderSpiritProgressionGraph();
 });
@@ -3372,14 +3519,18 @@ progressionZoomReset.addEventListener("click", () => {
   renderSpiritProgressionGraph();
 });
 
-progressionAbility.addEventListener(
-  "change",
-  populateProgressionAbilityProperties,
-);
-progressionAbilityProperty.addEventListener(
-  "change",
-  updateProgressionYAxisLabel,
-);
+progressionAbility.addEventListener("change", () => {
+  progressionZoomY = 1;
+  progressionZoomCenterY = 0.5;
+  populateProgressionAbilityProperties();
+  renderSpiritProgressionGraph();
+});
+progressionAbilityProperty.addEventListener("change", () => {
+  progressionZoomY = 1;
+  progressionZoomCenterY = 0.5;
+  updateProgressionYAxisLabel();
+  renderSpiritProgressionGraph();
+});
 
 buildLookupForm.addEventListener("submit", async (event) => {
   event.preventDefault();

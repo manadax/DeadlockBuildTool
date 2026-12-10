@@ -102,16 +102,16 @@
                   </label>
                 </header>
                 <p class="progression-preview-note">
-                  The Spirit Power graph uses API boon, investment, and innate
-                  item data. It counts the 600 starting souls and assumes all
-                  later net worth is spent only on this build. Active and
-                  conditional Spirit boosts are shown as a dashed "if conditions
-                  are met" line; other active and conditional effects are excluded; optional items start
-                  off. API-listed upgrade components are consumed and credited
-                  toward the purchase price. The inventory allows 12 items,
-                  including at most 4 active items. When either limit is full,
-                  choose an eligible item to remove; manual replacement does
-                  not discount the new item's price.
+                  The graph uses API hero growth, shop investment, and held item
+                  stats. It counts the 600 starting souls and assumes all later
+                  net worth is spent only on this build. Conditional item
+                  modifiers appear as separate areas; active item effects are
+                  excluded. Optional items start off. API-listed upgrade
+                  components are consumed and credited toward the purchase
+                  price. The inventory allows 12 items, including at most 4
+                  active items. When either limit is full, choose an eligible
+                  item to remove; manual replacement does not discount the new
+                  item's price.
                 </p>
                 <div class="progression-preview-grid">
                   <section class="progression-preview-card progression-preview-card--chart">
@@ -119,8 +119,9 @@
                       <div>
                         <h4>Stat over net worth</h4>
                         <p>
-                          Spirit Power is calculated in this MVP; other stats
-                          remain planned.
+                          Colored areas break the selected stat down by hero
+                          growth, investment, and each item. Conditional item
+                          areas stack above the baseline.
                         </p>
                       </div>
                       <label class="progression-axis-selector" for="progression-y-axis">
@@ -164,11 +165,11 @@
                       </div>
                     </div>
                     <p>
-                      Colored areas break Spirit Power down by hero boons,
-                      Spirit investment, and item. Conditional item areas stack
-                      above the baseline. Scroll over the graph to zoom both
-                      axes, then drag to pan. Page scrolling remains unchanged
-                      outside the graph.
+                      Ability properties include supported Spirit Power and
+                      Tech Range scaling. Their upgrade-order steps are not
+                      assigned to net-worth thresholds. Scroll over the graph to
+                      zoom both axes, then drag to pan. Page scrolling remains
+                      unchanged outside the graph.
                     </p>
                     <div class="progression-chart-layout">
                       <span

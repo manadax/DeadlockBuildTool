@@ -10,10 +10,14 @@ the ability upgrade order. Build sections show in-game item icons when the API
 provides them, with hero and ability icons shown throughout the analyzer and
 hero catalog.
 
-The progression workspace currently plots Spirit Power against total net worth.
-Its stacked areas show hero boon growth, Spirit-category investment, and each
-item's Spirit Power contribution; conditional item boosts appear as separate
-areas above the baseline. Required purchases stay in
+The progression workspace plots supported combat stats against total net worth:
+Spirit Power, bullet damage, fire rate, max health, bullet and Spirit resist,
+movement speed, and derived effective health. Stacked areas show hero boon
+growth, shop investment, and each item's contribution; conditional item
+modifiers appear as separate areas above the baseline. Ability properties can
+also be graphed when their API scaling uses supported Spirit Power or Tech
+Range inputs. Ability-order upgrades are not assigned net-worth thresholds.
+Required purchases stay in
 build order within the net-worth cap; optional items start in a separate list
 and can be dragged into, positioned within, or removed from the purchase order.
 Required items can also be skipped. The simulated inventory is capped at 12
@@ -24,10 +28,8 @@ a purchase would exceed either limit, the timeline asks the user to replace an
 eligible held item; replacing an item does not discount the purchase. The
 graph can be zoomed on both axes with the mouse wheel and dragged to pan; its
 zoom control resets the view.
-Other stat calculations, ability scaling and upgrade timing, and per-purchase
-impact comparisons remain planned. Conditional Spirit boosts are shown as a
-dashed "if conditions are met" line; other active effects remain excluded. The
-600-soul starting offset used for boon thresholds is an empirical
+Active item effects remain excluded. The 600-soul starting offset used for
+boon thresholds is an empirical
 inference from match data, not a published game rule. Hover over or
 keyboard-focus a build, ability, item, or stat name to see its detailed API
 information. Raw build data remains available for inspection.
@@ -50,9 +52,9 @@ pnpm dev
 Use **Load hero data** to populate the hero selector and catalog. Build
 lookups request the latest matching version and resolve its hero ability,
 ability-order, and item assets. `pnpm test:api` runs a separate Node.js API
-smoke test, `node --test tests/spirit-progression.test.ts` runs the focused
-Spirit calculation tests, and `pnpm build` type-checks and builds the static
-site into `dist/`.
+smoke test, `node --test tests/spirit-progression.test.ts tests/stat-progression.test.ts`
+runs the focused progression calculation tests, and `pnpm build` type-checks
+and builds the static site into `dist/`.
 
 ## GitHub Pages deployment
 

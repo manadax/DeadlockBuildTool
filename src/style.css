@@ -545,6 +545,14 @@ button:disabled {
   border-style: dashed;
 }
 
+.progression-stat-note {
+  grid-column: 1 / -1;
+  margin: 0.35rem 0 0;
+  color: #b6bdcc;
+  font-size: 0.82rem;
+  text-align: center;
+}
+
 .progression-timeline-viewport {
   overflow-x: auto;
   margin-top: 0.75rem;
