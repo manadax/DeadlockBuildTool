@@ -15,9 +15,10 @@ The build progression workspace currently provides:
   discounts. Optional items start disabled; required items can be skipped.
   Purchases follow build order and the simulation stops at the cap; the 600
   starting souls are already included in the net-worth axis.
-- A calculated Spirit Power graph. It combines hero boon growth, Spirit
-  investment from cumulative Spirit-category purchase costs, and innate flat
-  and percentage Spirit modifiers from included items.
+- Calculated graphs for Spirit Power, bullet damage, fire rate, max health,
+  Bullet/Spirit resist, movement speed, and Bullet/Spirit EHP. Their stacked
+  areas attribute values to hero growth, shop investment, and individual
+  included items; conditional item modifiers appear as separate areas.
 - Optional purchases, initially disabled and listed separately below required
   items. They can be dragged into, positioned within, or removed from the
   purchase order; buttons provide a non-drag alternative.
@@ -32,40 +33,35 @@ The build progression workspace currently provides:
   upgrades.
 - Mouse-wheel zoom over both graph axes, panning by dragging, and a reset-zoom
   control.
-- Selectable Y-axis options for other combat stats and ability properties, but
-  these metrics are still uncalculated and display an explanatory message.
-- Ability and property selectors populated from the loaded hero's API data. For
-  example, Paradox offers Kinetic Carbine properties such as Min Damage and Max
-  Damage.
+- Ability and property selectors populated from the loaded hero's API data.
+  Ability properties with supported Spirit Power or Tech Range scaling are
+  graphed with item contributions. Ability-order upgrades are not assigned
+  net-worth thresholds and are not included in that chart.
 
 The Spirit calculation uses this model:
 
 `(boons × Spirit Power per boon + Spirit investment bonus + innate flat item Spirit) × (1 + summed innate percentage item Spirit / 100)`
 
-Active and conditional item effects are excluded. The 600-soul boon threshold
-offset is empirically inferred from match data; it is not a published game
-rule. Unsupported or incomplete API data is surfaced rather than silently
-treated as zero. Focused calculation tests cover boon changes, investment,
-item modifiers, optional purchases, budget limits, and invalid budgets.
+Active item effects are excluded; passive/conditional item modifiers are shown
+separately when the API identifies them. The 600-soul boon threshold offset is
+empirically inferred from match data; it is not a published game rule.
+Unsupported or incomplete API data is surfaced rather than silently treated as
+zero. Focused calculation tests cover boon changes, investment, item modifiers,
+optional purchases, budget limits, and invalid budgets.
 The calculation follows the [Deadlock API hero stat sheet](https://github.com/deadlock-api/deadlock-api/blob/7d150eef90b3483196c74f40cc080349ee6cae37/website/src/lib/hero-stat-sheet.ts);
 the [boon threshold helper](https://github.com/deadlock-api/deadlock-api/blob/7d150eef90b3483196c74f40cc080349ee6cae37/website/src/lib/boons.ts)
 documents the match-data basis for the starting-soul offset.
 
 ## What we plan to add
 
-1. **Broader stat calculations.** Add weapon stats, health, resistances,
-   movement speed, and derived EHP only after their game formulas and item
-   modifier handling are verified.
-2. **Ability-specific progression.** Plot properties of a selected ability as
-   they change with relevant stats and ability upgrades. For example, show
-   Paradox's Kinetic Carbine damage over net worth, including min/max damage
-   and applicable upgrade progression.
-3. **More configurable purchase paths.** Improve selection for build sections
+1. **Ability upgrade timing.** Map ability-order upgrades to net worth or a
+   separate progression axis before including them in ability-property charts.
+2. **More configurable purchase paths.** Improve selection for build sections
    that represent mutually exclusive choices and preserve the build's default
    left-to-right path while allowing flexible purchase reordering.
-4. **Per-purchase impact.** Show how each item changes the selected stat and
+3. **Per-purchase impact.** Show how each item changes the selected stat and
    other relevant values, with clear deltas from the previous step.
-5. **Verification.** Compare calculated values against verified game data or
+4. **Verification.** Compare calculated values against verified game data or
    in-game values. Clearly label assumptions and avoid presenting unverified
    formulas as fact.
 
