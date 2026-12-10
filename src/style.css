@@ -472,6 +472,22 @@ button:disabled {
   stroke-width: 3;
 }
 
+.progression-chart-line--conditional {
+  stroke: #f0a6ff;
+  stroke-dasharray: 8 5;
+}
+
+.progression-chart-area {
+  fill-opacity: 0.58;
+  stroke: #17191f;
+  stroke-width: 0.5;
+}
+
+.progression-chart-area--conditional {
+  fill-opacity: 0.4;
+  stroke-dasharray: 3 2;
+}
+
 .progression-chart-point {
   fill: #c5d2ff;
   stroke: #17191f;
@@ -515,6 +531,17 @@ button:disabled {
 .progression-chart-legend-icon--boon {
   border-radius: 50%;
   background: #ffd166;
+}
+
+.progression-chart-legend-icon--contribution {
+  width: 0.75rem;
+  height: 0.75rem;
+  border: 1px solid #ffffff70;
+  border-radius: 2px;
+}
+
+.progression-chart-legend-icon--conditional {
+  border-style: dashed;
 }
 
 .progression-timeline-viewport {

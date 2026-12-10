@@ -3,7 +3,10 @@ import { test } from "node:test";
 
 import {
   calculateSpiritProgression,
+  conditionalSpiritModifiersFromAsset,
+  getPurchaseReplacementCandidates,
   innateSpiritModifiersFromAsset,
+  MAX_ACTIVE_ITEM_SLOTS,
   MAX_ITEM_SLOTS,
   type SpiritProgressionRules,
   type SpiritPurchase,
@@ -303,6 +306,109 @@ test("purchases stop at the 12-item limit until a prior item is replaced", () =>
   );
 });
 
+test("a fifth active item is blocked until an active item is replaced", () => {
+  const purchases = Array.from({ length: MAX_ACTIVE_ITEM_SLOTS + 1 }, (_, index) =>
+    purchase({
+      id: `active-${index}`,
+      name: `Active item ${index + 1}`,
+      itemSlotType: "spirit",
+      isActiveItem: true,
+    }),
+  );
+  const result = calculateSpiritProgression(rules, 5000, purchases);
+
+  assert.equal(result.itemLimitReachedAt, null);
+  assert.equal(result.activeItemLimitReachedAt, "Active item 5");
+  assert.equal(result.points.at(-1)?.itemSlots, MAX_ACTIVE_ITEM_SLOTS);
+  assert.equal(result.points.at(-1)?.activeItemSlots, MAX_ACTIVE_ITEM_SLOTS);
+  assert.equal(
+    result.points.flatMap((point) => point.purchases).length,
+    MAX_ACTIVE_ITEM_SLOTS,
+  );
+});
+
+test("active-item replacement choices only include currently held active items", () => {
+  const inventory = [
+    ...Array.from({ length: MAX_ACTIVE_ITEM_SLOTS }, (_, index) =>
+      purchase({
+        id: `active-${index}`,
+        name: `Active item ${index + 1}`,
+        isActiveItem: true,
+      }),
+    ),
+    purchase({ id: "passive", name: "Passive item", isActiveItem: false }),
+  ];
+  const candidates = getPurchaseReplacementCandidates(
+    purchase({ id: "fifth-active", isActiveItem: true }),
+    inventory,
+  );
+
+  assert.deepEqual(
+    candidates.map((item) => item.id),
+    ["active-0", "active-1", "active-2", "active-3"],
+  );
+});
+
+test("replacing a held active item allows a fifth active purchase", () => {
+  const purchases = [
+    ...Array.from({ length: MAX_ACTIVE_ITEM_SLOTS }, (_, index) =>
+      purchase({
+        id: `active-${index}`,
+        name: `Active item ${index + 1}`,
+        itemSlotType: "spirit",
+        isActiveItem: true,
+      }),
+    ),
+    purchase({
+      id: "active-4",
+      name: "Active item 5",
+      itemSlotType: "spirit",
+      isActiveItem: true,
+      replaceItemId: "active-0",
+    }),
+  ];
+  const result = calculateSpiritProgression(rules, 5000, purchases);
+
+  assert.equal(result.activeItemLimitReachedAt, null);
+  assert.equal(result.points.at(-1)?.itemSlots, MAX_ACTIVE_ITEM_SLOTS);
+  assert.equal(result.points.at(-1)?.activeItemSlots, MAX_ACTIVE_ITEM_SLOTS);
+  assert.equal(
+    result.points.flatMap((point) => point.purchases).at(-1),
+    "Replaced Active item 1 with Active item 5 (800)",
+  );
+});
+
+test("replacing a passive item does not free an active item slot", () => {
+  const purchases = [
+    ...Array.from({ length: MAX_ACTIVE_ITEM_SLOTS }, (_, index) =>
+      purchase({
+        id: `active-${index}`,
+        name: `Active item ${index + 1}`,
+        itemSlotType: "spirit",
+        isActiveItem: true,
+      }),
+    ),
+    purchase({
+      id: "passive",
+      name: "Passive item",
+      itemSlotType: "weapon",
+      isActiveItem: false,
+    }),
+    purchase({
+      id: "active-4",
+      name: "Active item 5",
+      itemSlotType: "spirit",
+      isActiveItem: true,
+      replaceItemId: "passive",
+    }),
+  ];
+  const result = calculateSpiritProgression(rules, 5000, purchases);
+
+  assert.equal(result.activeItemLimitReachedAt, "Active item 5");
+  assert.equal(result.points.at(-1)?.itemSlots, MAX_ACTIVE_ITEM_SLOTS + 1);
+  assert.equal(result.points.at(-1)?.activeItemSlots, MAX_ACTIVE_ITEM_SLOTS);
+});
+
 test("a later upgrade remains purchasable after an over-cap item is skipped", () => {
   const purchases = [
     ...Array.from({ length: MAX_ITEM_SLOTS }, (_, index) =>
@@ -328,6 +434,88 @@ test("a later upgrade remains purchasable after an over-cap item is skipped", ()
   assert.equal(
     result.points.flatMap((point) => point.purchases).at(-1),
     "Replaced Item 1 with Upgrade (1600)",
+  );
+});
+
+test("conditional Spirit extraction excludes innate and unrelated properties", () => {
+  const modifiers = conditionalSpiritModifiersFromAsset({
+    properties: {
+      InnateTechPower: {
+        value: "20",
+        provided_property_type: "MODIFIER_VALUE_TECH_POWER",
+      },
+      ConditionalTechPower: {
+        value: "12",
+        provided_property_type: "MODIFIER_VALUE_TECH_POWER",
+      },
+      ConditionalTechPowerPercent: {
+        value: "8",
+        provided_property_type: "MODIFIER_VALUE_TECH_POWER_PERCENT",
+      },
+    },
+    tooltip_sections: [
+      {
+        section_type: "innate",
+        section_attributes: [
+          { properties: ["InnateTechPower"] },
+        ],
+      },
+      {
+        section_type: "passive",
+        section_attributes: [
+          {
+            properties: ["ConditionalTechPower"],
+            elevated_properties: ["ConditionalTechPowerPercent"],
+          },
+        ],
+      },
+    ],
+  });
+
+  assert.deepEqual(modifiers, { flat: 12, percent: 8, error: null });
+});
+
+test("Spirit progression includes a separate conditional-assumed value", () => {
+  const { points } = calculateSpiritProgression(rules, 800, [
+    purchase({
+      flatSpiritPower: 30,
+      percentSpiritPower: 10,
+      conditionalFlatSpiritPower: 20,
+      conditionalPercentSpiritPower: 5,
+    }),
+  ]);
+
+  const finalPoint = points.at(-1);
+  assert.ok(finalPoint);
+  assert.ok(Math.abs(finalPoint.spiritPower - 42.9) < 1e-9);
+  assert.equal(finalPoint.conditionalFlatItemSpiritPower, 20);
+  assert.equal(finalPoint.conditionalPercentItemSpiritPower, 5);
+  assert.ok(Math.abs(finalPoint.conditionalSpiritPower - 67.85) < 1e-9);
+  assert.deepEqual(
+    finalPoint.spiritPowerContributions.map(
+      ({ name, spiritPower, conditionalSpiritPower }) => ({
+        name,
+        spiritPower,
+        conditionalSpiritPower,
+      }),
+    ),
+    [
+      {
+        name: "Hero boons",
+        spiritPower: 2,
+        conditionalSpiritPower: 0,
+      },
+      {
+        name: "Spirit investment",
+        spiritPower: 7,
+        conditionalSpiritPower: 0,
+      },
+      {
+        name: "Spirit item",
+        spiritPower: 33.9,
+        conditionalSpiritPower: 24.95,
+      },
+    ],
   );
 });
 

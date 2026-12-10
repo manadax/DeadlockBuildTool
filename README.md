@@ -11,20 +11,23 @@ provides them, with hero and ability icons shown throughout the analyzer and
 hero catalog.
 
 The progression workspace currently plots Spirit Power against total net worth.
-It models hero boon growth, Spirit-category investment, and innate flat and
-percentage Spirit modifiers from included items. Required purchases stay in
+Its stacked areas show hero boon growth, Spirit-category investment, and each
+item's Spirit Power contribution; conditional item boosts appear as separate
+areas above the baseline. Required purchases stay in
 build order within the net-worth cap; optional items start in a separate list
 and can be dragged into, positioned within, or removed from the purchase order.
 Required items can also be skipped. The simulated inventory is capped at 12
 items. Item assets automatically identify direct upgrade components; held
-components are consumed and their prices are credited toward the upgrade. If
-all 12 slots are occupied, the timeline lets the user choose an item to remove
-for a new purchase. That slot replacement does not discount the purchase. The
+components are consumed and their prices are credited toward the upgrade. The
+simulated inventory has 12 item slots, including at most 4 active items. When
+a purchase would exceed either limit, the timeline asks the user to replace an
+eligible held item; replacing an item does not discount the purchase. The
 graph can be zoomed on both axes with the mouse wheel and dragged to pan; its
 zoom control resets the view.
 Other stat calculations, ability scaling and upgrade timing, and per-purchase
-impact comparisons remain planned. Active and conditional item effects are
-excluded. The 600-soul starting offset used for boon thresholds is an empirical
+impact comparisons remain planned. Conditional Spirit boosts are shown as a
+dashed "if conditions are met" line; other active effects remain excluded. The
+600-soul starting offset used for boon thresholds is an empirical
 inference from match data, not a published game rule. Hover over or
 keyboard-focus a build, ability, item, or stat name to see its detailed API
 information. Raw build data remains available for inspection.

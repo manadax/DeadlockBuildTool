@@ -1,7 +1,10 @@
 import "./style.css";
 import {
   calculateSpiritProgression,
+  conditionalSpiritModifiersFromAsset,
+  getPurchaseReplacementCandidates,
   innateSpiritModifiersFromAsset,
+  MAX_ACTIVE_ITEM_SLOTS,
   MAX_ITEM_SLOTS,
   planSpiritPurchases,
   STARTING_SOULS,
@@ -177,6 +180,7 @@ let currentSpiritRulesError: string | null = null;
 let currentProgressionPurchases: ProgressionTimelinePurchase[] = [];
 let currentProgressionOrder: string[] = [];
 let currentCapacityBlockedPurchaseIds = new Set<string>();
+let currentActiveCapacityBlockedPurchaseIds = new Set<string>();
 let currentPurchasePointerDrag: PurchasePointerDrag | null = null;
 let progressionBudgetWasCustomized = false;
 const soulCostByItemTier: Record<number, number> = {
@@ -1612,12 +1616,15 @@ function toSpiritPurchase(
   return {
     id: purchase.id,
     name: purchase.name,
-    className: purchase.asset?.className ?? null,
+    className: purchase.className,
     componentItemClassNames: purchase.componentItemClassNames,
     price: purchase.cost ?? 0,
     itemSlotType: purchase.itemSlotType,
+    isActiveItem: purchase.isActiveItem,
     flatSpiritPower: purchase.flatSpiritPower,
     percentSpiritPower: purchase.percentSpiritPower,
+    conditionalFlatSpiritPower: purchase.conditionalFlatSpiritPower,
+    conditionalPercentSpiritPower: purchase.conditionalPercentSpiritPower,
     included: purchase.included,
     replaceItemId: purchase.replaceItemId,
   };
@@ -1652,22 +1659,13 @@ function reconcilePurchaseReplacements(): void {
     }
 
     const inventory = getInventoryBeforePurchase(purchaseId);
-    const componentPurchases = getMatchingComponentPurchases(
+    const replaceablePurchases = getPurchaseReplacementCandidates(
       purchase,
       inventory,
     );
-    const componentIds = new Set(
-      componentPurchases.map((component) => component.id),
-    );
-    const replaceablePurchases = inventory.filter(
-      (item) => !componentIds.has(item.id),
-    );
-    const requiresManualReplacement =
-      replaceablePurchases.length >= MAX_ITEM_SLOTS;
     if (
       purchase.replaceItemId &&
-      (!requiresManualReplacement ||
-        !replaceablePurchases.some((item) => item.id === purchase.replaceItemId))
+      !replaceablePurchases.some((item) => item.id === purchase.replaceItemId)
     ) {
       purchase.replaceItemId = null;
     }
@@ -1687,12 +1685,16 @@ function reconcilePurchaseReplacements(): void {
     )
   ) {
     currentCapacityBlockedPurchaseIds = new Set();
+    currentActiveCapacityBlockedPurchaseIds = new Set();
     return;
   }
   const plan = planSpiritPurchases(
     orderedPurchases.map(toSpiritPurchase),
   );
   currentCapacityBlockedPurchaseIds = new Set(plan.blockedPurchaseIds);
+  currentActiveCapacityBlockedPurchaseIds = new Set(
+    plan.activeItemLimitBlockedPurchaseIds,
+  );
 }
 
 function getInventoryBeforePurchase(
@@ -1833,7 +1835,11 @@ function createPurchaseTimelineStep(
   if (capacityBlocked) {
     const capacityLabel = document.createElement("span");
     capacityLabel.className = "purchase-timeline-capacity-label";
-    capacityLabel.textContent = "Blocked · 12 slots";
+    capacityLabel.textContent = currentActiveCapacityBlockedPurchaseIds.has(
+      purchase.id,
+    )
+      ? "Blocked · 4 active slots"
+      : "Blocked · 12 slots";
     stepHeader.append(capacityLabel);
   }
 
@@ -1876,14 +1882,15 @@ function createPurchaseTimelineStep(
     purchase,
     inventoryBeforePurchase,
   );
-  const componentIds = new Set(
-    componentPurchases.map((component) => component.id),
+  const replaceablePurchases = getPurchaseReplacementCandidates(
+    purchase,
+    inventoryBeforePurchase,
   );
-  const replaceablePurchases = inventoryBeforePurchase.filter(
-    (item) => !componentIds.has(item.id),
-  );
-  const requiresManualReplacement =
-    selected && replaceablePurchases.length >= MAX_ITEM_SLOTS;
+  const requiresActiveReplacement =
+    selected &&
+    purchase.isActiveItem === true &&
+    replaceablePurchases.length > 0 &&
+    replaceablePurchases.every((item) => item.isActiveItem);
   const replacedPurchase = replaceablePurchases.find(
     (candidate) => candidate.id === purchase.replaceItemId,
   );
@@ -1907,10 +1914,12 @@ function createPurchaseTimelineStep(
       : "Cost unavailable";
 
   listItem.append(stepHeader, itemContent, sectionName, purchaseCost);
-  if (requiresManualReplacement) {
+  if (replaceablePurchases.length > 0) {
     const replaceLabel = document.createElement("label");
     replaceLabel.className = "purchase-timeline-replacement";
-    replaceLabel.textContent = "Replace item";
+    replaceLabel.textContent = requiresActiveReplacement
+      ? "Replace active item"
+      : "Replace item";
     const replaceSelect = document.createElement("select");
     replaceSelect.setAttribute(
       "aria-label",
@@ -1918,7 +1927,9 @@ function createPurchaseTimelineStep(
     );
     const emptyOption = document.createElement("option");
     emptyOption.value = "";
-    emptyOption.textContent = "Choose item to remove";
+    emptyOption.textContent = requiresActiveReplacement
+      ? "Choose active item to remove"
+      : "Choose item to remove";
     replaceSelect.append(emptyOption);
     for (const heldItem of replaceablePurchases) {
       const option = document.createElement("option");
@@ -2168,7 +2179,7 @@ function renderPurchaseTimelineView(): void {
   purchaseHeading.textContent = "Purchase order";
   const purchaseDescription = document.createElement("p");
   purchaseDescription.textContent =
-    "Required items stay in build order and can be skipped. Add or position optional items; API-listed upgrade components are consumed automatically, and a manual replacement is available when all 12 slots are occupied.";
+    "Required items stay in build order and can be skipped. Add or position optional items; API-listed upgrade components are consumed automatically, and a manual replacement is requested when the 12-item limit or 4 active-item limit is reached.";
   const purchaseList = document.createElement("ol");
   purchaseList.className = "purchase-timeline purchase-timeline--selected";
   purchaseList.setAttribute("aria-label", "Required and selected purchase order");
@@ -2230,6 +2241,9 @@ function renderPurchaseTimeline(
           percent: 0,
           error: `Item ${item.assetId} could not be resolved from the API.`,
         };
+    const conditionalModifiers = asset
+      ? conditionalSpiritModifiersFromAsset(asset.raw)
+      : { flat: 0, percent: 0, error: null };
     const tier =
       asset && typeof asset.raw.item_tier === "number"
         ? asset.raw.item_tier
@@ -2241,6 +2255,7 @@ function renderPurchaseTimeline(
     return {
       id: `${index}-${item.assetId}`,
       name: asset ? getAssetName(asset) : `Unknown item · ID ${item.assetId}`,
+      className: asset?.className ?? null,
       assetId: item.assetId,
       sectionName: section.name,
       annotation: typeof item.annotation === "string" ? item.annotation : null,
@@ -2248,6 +2263,7 @@ function renderPurchaseTimeline(
       asset,
       cost: tier === undefined ? undefined : soulCostByItemTier[tier],
       itemSlotType,
+      isActiveItem: asset?.raw.is_active_item === true,
       componentItemClassNames:
         asset && Array.isArray(asset.raw.component_items)
           ? asset.raw.component_items.filter(
@@ -2257,6 +2273,8 @@ function renderPurchaseTimeline(
           : [],
       flatSpiritPower: modifiers.flat,
       percentSpiritPower: modifiers.percent,
+      conditionalFlatSpiritPower: conditionalModifiers.flat,
+      conditionalPercentSpiritPower: conditionalModifiers.percent,
       modifierError: modifiers.error,
       included: !section.optional,
     };
@@ -2381,10 +2399,19 @@ function renderSpiritProgressionGraph(): void {
     minSouls +
     (fullSoulsRange - visibleSoulsRange) * progressionZoomCenterX;
   const visibleMaxSouls = visibleMinSouls + visibleSoulsRange;
-  const minPower = Math.min(0, ...points.map((point) => point.spiritPower));
+  const minPower = Math.min(
+    0,
+    ...points.flatMap((point) => [
+      point.spiritPower,
+      point.conditionalSpiritPower,
+    ]),
+  );
   const maxPower = Math.max(
     minPower + 1,
-    ...points.map((point) => point.spiritPower),
+    ...points.flatMap((point) => [
+      point.spiritPower,
+      point.conditionalSpiritPower,
+    ]),
   );
   const fullPowerRange = maxPower - minPower;
   const visiblePowerRange = fullPowerRange / progressionZoomY;
@@ -2587,6 +2614,141 @@ function renderSpiritProgressionGraph(): void {
     );
   }
 
+  const areaColors = [
+    "#f2c14e",
+    "#6fb1d8",
+    "#86c98a",
+    "#dc8b67",
+    "#a995dc",
+    "#67c6b5",
+    "#d37da2",
+    "#b9c56a",
+    "#8298e8",
+    "#d2a06b",
+    "#73a978",
+    "#c985c5",
+    "#8ab8a7",
+    "#db9c9b",
+  ];
+  const contributionNames = new Map<string, string>();
+  for (const point of points) {
+    for (const contribution of point.spiritPowerContributions) {
+      contributionNames.set(contribution.id, contribution.name);
+    }
+  }
+  const sourceIds = Array.from(contributionNames.keys()).filter((id) =>
+    points.some((point) =>
+      point.spiritPowerContributions.some(
+        (contribution) =>
+          contribution.id === id && contribution.spiritPower !== 0,
+      ),
+    ),
+  );
+  const conditionalIds = Array.from(contributionNames.keys()).filter((id) =>
+    points.some((point) =>
+      point.spiritPowerContributions.some(
+        (contribution) =>
+          contribution.id === id &&
+          contribution.conditionalSpiritPower !== 0,
+      ),
+    ),
+  );
+  const contributionFor = (
+    point: (typeof points)[number],
+    id: string,
+  ) =>
+    point.spiritPowerContributions.find(
+      (contribution) => contribution.id === id,
+    );
+  const areaPath = (lower: number[], upper: number[]): string => {
+    const first = points[0];
+    if (!first) {
+      return "";
+    }
+    let pathData = `M ${x(first.souls)} ${y(upper[0] ?? 0)}`;
+    for (let index = 1; index < points.length; index += 1) {
+      const point = points[index];
+      if (point) {
+        pathData += ` H ${x(point.souls)} V ${y(upper[index] ?? 0)}`;
+      }
+    }
+    for (let index = points.length - 1; index >= 0; index -= 1) {
+      const point = points[index];
+      if (point) {
+        pathData += ` V ${y(lower[index] ?? 0)}`;
+        if (index > 0) {
+          const previousPoint = points[index - 1];
+          if (previousPoint) {
+            pathData += ` H ${x(previousPoint.souls)} V ${y(lower[index - 1] ?? 0)}`;
+          }
+        }
+      }
+    }
+    return `${pathData} Z`;
+  };
+  const addContributionArea = (
+    name: string,
+    values: number[],
+    lower: number[],
+    upper: number[],
+    color: string,
+    conditional: boolean,
+  ) => {
+    if (!values.some((value) => value !== 0)) {
+      return;
+    }
+    const area = addElement(
+      "path",
+      {
+        d: areaPath(lower, upper),
+        class: conditional
+          ? "progression-chart-area progression-chart-area--conditional"
+          : "progression-chart-area",
+        fill: color,
+        "clip-path": "url(#progression-chart-plot-clip)",
+      },
+    );
+    const title = document.createElementNS(namespace, "title");
+    title.textContent = `${name}: ${values.at(-1)?.toFixed(1) ?? "0.0"} Spirit Power at budget`;
+    area.append(title);
+  };
+  let baseStack = points.map(() => 0);
+  sourceIds.forEach((id, index) => {
+    const values = points.map(
+      (point) => contributionFor(point, id)?.spiritPower ?? 0,
+    );
+    const upper = baseStack.map((value, pointIndex) =>
+      value + (values[pointIndex] ?? 0),
+    );
+    addContributionArea(
+      contributionNames.get(id) ?? id,
+      values,
+      baseStack,
+      upper,
+      areaColors[index % areaColors.length] ?? "#9db6ff",
+      false,
+    );
+    baseStack = upper;
+  });
+  let conditionalStack = points.map((point) => point.spiritPower);
+  conditionalIds.forEach((id, index) => {
+    const values = points.map(
+      (point) => contributionFor(point, id)?.conditionalSpiritPower ?? 0,
+    );
+    const upper = conditionalStack.map((value, pointIndex) =>
+      value + (values[pointIndex] ?? 0),
+    );
+    addContributionArea(
+      `${contributionNames.get(id) ?? id} (conditional)`,
+      values,
+      conditionalStack,
+      upper,
+      areaColors[(index + 5) % areaColors.length] ?? "#f0a6ff",
+      true,
+    );
+    conditionalStack = upper;
+  });
+
   const firstPoint = points[0];
   if (firstPoint) {
     let pathData = `M ${x(firstPoint.souls)} ${y(firstPoint.spiritPower)}`;
@@ -2598,6 +2760,23 @@ function renderSpiritProgressionGraph(): void {
       class: "progression-chart-line",
       "clip-path": "url(#progression-chart-plot-clip)",
     });
+
+    const hasConditionalModifier = points.some(
+      (point) =>
+        point.conditionalFlatItemSpiritPower !== 0 ||
+        point.conditionalPercentItemSpiritPower !== 0,
+    );
+    if (hasConditionalModifier) {
+      let conditionalPathData = `M ${x(firstPoint.souls)} ${y(firstPoint.conditionalSpiritPower)}`;
+      for (const point of points.slice(1)) {
+        conditionalPathData += ` H ${x(point.souls)} V ${y(point.conditionalSpiritPower)}`;
+      }
+      addElement("path", {
+        d: conditionalPathData,
+        class: "progression-chart-line progression-chart-line--conditional",
+        "clip-path": "url(#progression-chart-plot-clip)",
+      });
+    }
   }
 
   let previousBoons = 0;
@@ -2620,7 +2799,11 @@ function renderSpiritProgressionGraph(): void {
       `${point.spiritInvestment} Spirit investment`,
       `${point.flatItemSpiritPower} flat item Spirit`,
       `${point.percentItemSpiritPower}% item Spirit modifier`,
+      `${point.conditionalFlatItemSpiritPower} additional flat Spirit if conditions are met`,
+      `${point.conditionalPercentItemSpiritPower}% additional item Spirit if conditions are met`,
+      `${point.conditionalSpiritPower.toFixed(1)} Spirit Power if conditions are met`,
       `${point.itemSlots}/${MAX_ITEM_SLOTS} item slots`,
+      `${point.activeItemSlots}/${MAX_ACTIVE_ITEM_SLOTS} active item slots`,
       ...(point.purchases.length > 0
         ? [`Purchased: ${point.purchases.join(", ")}`]
         : []),
@@ -2655,6 +2838,37 @@ function renderSpiritProgressionGraph(): void {
   legend.className = "progression-chart-legend";
   legend.setAttribute("role", "group");
   legend.setAttribute("aria-label", "Graph event legend");
+  const appendContributionLegend = (
+    label: string,
+    color: string,
+    conditional = false,
+  ) => {
+    const conditionalEntry = document.createElement("span");
+    conditionalEntry.className = "progression-chart-legend-entry";
+    const conditionalIcon = document.createElement("span");
+    conditionalIcon.className =
+      `progression-chart-legend-icon progression-chart-legend-icon--contribution${conditional ? " progression-chart-legend-icon--conditional" : ""}`;
+    conditionalIcon.style.backgroundColor = color;
+    conditionalIcon.setAttribute("aria-hidden", "true");
+    conditionalEntry.append(
+      conditionalIcon,
+      document.createTextNode(label),
+    );
+    legend.append(conditionalEntry);
+  };
+  sourceIds.forEach((id, index) => {
+    appendContributionLegend(
+      contributionNames.get(id) ?? id,
+      areaColors[index % areaColors.length] ?? "#9db6ff",
+    );
+  });
+  conditionalIds.forEach((id, index) => {
+    appendContributionLegend(
+      `${contributionNames.get(id) ?? id} (conditional)`,
+      areaColors[(index + 5) % areaColors.length] ?? "#f0a6ff",
+      true,
+    );
+  });
   for (const [event, label] of [
     ["item", "Item purchase"],
     ["boon", "Boon"],
@@ -2670,10 +2884,18 @@ function renderSpiritProgressionGraph(): void {
     legend.append(entry);
   }
   progressionChart.append(svg, legend);
-  if (result.itemLimitReachedAt) {
+  const capacityWarnings = [
+    result.itemLimitReachedAt
+      ? `12-item limit reached before ${result.itemLimitReachedAt}. Replace an item or skip purchases to continue.`
+      : null,
+    result.activeItemLimitReachedAt
+      ? `4 active-item limit reached before ${result.activeItemLimitReachedAt}. Choose an active item to replace or skip it.`
+      : null,
+  ].filter((warning): warning is string => warning !== null);
+  if (capacityWarnings.length > 0) {
     appendMessage(
       progressionChart,
-      `12-item limit reached before ${result.itemLimitReachedAt}. Skip an item or replace one already held to continue.`,
+      capacityWarnings.join(" "),
       "progression-capacity-warning",
     );
   }

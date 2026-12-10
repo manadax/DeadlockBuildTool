@@ -105,11 +105,13 @@
                   The Spirit Power graph uses API boon, investment, and innate
                   item data. It counts the 600 starting souls and assumes all
                   later net worth is spent only on this build. Active and
-                  conditional item effects are excluded; optional items start
+                  conditional Spirit boosts are shown as a dashed "if conditions
+                  are met" line; other active and conditional effects are excluded; optional items start
                   off. API-listed upgrade components are consumed and credited
-                  toward the purchase price. At 12 occupied slots, choose an
-                  item to remove; this manual replacement does not discount
-                  the new item's price.
+                  toward the purchase price. The inventory allows 12 items,
+                  including at most 4 active items. When either limit is full,
+                  choose an eligible item to remove; manual replacement does
+                  not discount the new item's price.
                 </p>
                 <div class="progression-preview-grid">
                   <section class="progression-preview-card progression-preview-card--chart">
@@ -162,10 +164,11 @@
                       </div>
                     </div>
                     <p>
-                      Spirit Power needs hero boon growth, flat item bonuses,
-                      and percentage increases. Scroll over the graph to zoom
-                      both axes, then drag to pan. Page scrolling remains
-                      unchanged outside the graph.
+                      Colored areas break Spirit Power down by hero boons,
+                      Spirit investment, and item. Conditional item areas stack
+                      above the baseline. Scroll over the graph to zoom both
+                      axes, then drag to pan. Page scrolling remains unchanged
+                      outside the graph.
                     </p>
                     <div class="progression-chart-layout">
                       <span
@@ -187,8 +190,8 @@
                     <p>
                       Skip required items, add optional items, or reorder
                       optional purchases. API-listed upgrade components are
-                      replaced automatically; when all 12 slots are full,
-                      choose an item to remove.
+                      replaced automatically; choose an item to remove when
+                      the 12-item limit or 4 active-item limit is reached.
                     </p>
                     <div
                       id="progression-purchase-timeline"
