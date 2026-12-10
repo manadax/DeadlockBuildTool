@@ -2383,12 +2383,12 @@ function renderSpiritProgressionGraph(): void {
 
   const points = result.points;
   const namespace = "http://www.w3.org/2000/svg";
-  const width = 800;
-  const height = 280;
-  const left = 64;
-  const right = 18;
-  const top = 14;
-  const bottom = 34;
+  const width = 1000;
+  const height = 460;
+  const left = 78;
+  const right = 24;
+  const top = 22;
+  const bottom = 44;
   const plotWidth = width - left - right;
   const plotHeight = height - top - bottom;
   const minSouls = currentSpiritRules.startingSouls;
@@ -2434,6 +2434,7 @@ function renderSpiritProgressionGraph(): void {
     svg.classList.add("progression-chart-svg--panning");
   }
   svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+  svg.setAttribute("preserveAspectRatio", "none");
   svg.setAttribute("role", "img");
   svg.setAttribute(
     "aria-label",
@@ -2545,6 +2546,94 @@ function renderSpiritProgressionGraph(): void {
     }
     svg.append(element);
     return element;
+  };
+  const roundedPath = (
+    vertices: { x: number; y: number }[],
+    closed: boolean,
+  ): string => {
+    const pathVertices = vertices.filter(
+      (point, index) =>
+        index === 0 ||
+        point.x !== vertices[index - 1]?.x ||
+        point.y !== vertices[index - 1]?.y,
+    );
+    if (
+      closed &&
+      pathVertices.length > 1 &&
+      pathVertices[0]?.x === pathVertices.at(-1)?.x &&
+      pathVertices[0]?.y === pathVertices.at(-1)?.y
+    ) {
+      pathVertices.pop();
+    }
+    if (pathVertices.length < 3) {
+      return pathVertices
+        .map((point, index) =>
+          `${index === 0 ? "M" : "L"} ${point.x} ${point.y}`,
+        )
+        .join(" ");
+    }
+
+    const roundedCorner = (index: number) => {
+      const current = pathVertices[index];
+      const previous =
+        pathVertices[(index - 1 + pathVertices.length) % pathVertices.length];
+      const next = pathVertices[(index + 1) % pathVertices.length];
+      if (!current || !previous || !next) {
+        return null;
+      }
+      const previousDistance = Math.hypot(
+        previous.x - current.x,
+        previous.y - current.y,
+      );
+      const nextDistance = Math.hypot(
+        next.x - current.x,
+        next.y - current.y,
+      );
+      const radius = Math.min(7, previousDistance / 2, nextDistance / 2);
+      if (radius <= 0) {
+        return null;
+      }
+      return {
+        before: {
+          x: current.x + ((previous.x - current.x) * radius) / previousDistance,
+          y: current.y + ((previous.y - current.y) * radius) / previousDistance,
+        },
+        after: {
+          x: current.x + ((next.x - current.x) * radius) / nextDistance,
+          y: current.y + ((next.y - current.y) * radius) / nextDistance,
+        },
+        control: current,
+      };
+    };
+
+    if (!closed) {
+      const first = pathVertices[0];
+      const last = pathVertices.at(-1);
+      if (!first || !last) {
+        return "";
+      }
+      let path = `M ${first.x} ${first.y}`;
+      for (let index = 1; index < pathVertices.length - 1; index += 1) {
+        const corner = roundedCorner(index);
+        if (corner) {
+          path += ` L ${corner.before.x} ${corner.before.y} Q ${corner.control.x} ${corner.control.y} ${corner.after.x} ${corner.after.y}`;
+        }
+      }
+      return `${path} L ${last.x} ${last.y}`;
+    }
+
+    const firstCorner = roundedCorner(0);
+    if (!firstCorner) {
+      return "";
+    }
+    let path = `M ${firstCorner.before.x} ${firstCorner.before.y}`;
+    for (let index = 0; index < pathVertices.length; index += 1) {
+      const corner = roundedCorner(index);
+      if (corner) {
+        path += ` L ${corner.before.x} ${corner.before.y} Q ${corner.control.x} ${corner.control.y} ${corner.after.x} ${corner.after.y}`;
+      }
+    }
+    return `${path} L ${firstCorner.before.x} ${firstCorner.before.y} Z`;
   };
   const definitions = document.createElementNS(namespace, "defs");
   const clipPath = document.createElementNS(namespace, "clipPath");
@@ -2665,26 +2754,36 @@ function renderSpiritProgressionGraph(): void {
     if (!first) {
       return "";
     }
-    let pathData = `M ${x(first.souls)} ${y(upper[0] ?? 0)}`;
+    const vertices = [
+      { x: x(first.souls), y: y(upper[0] ?? 0) },
+    ];
     for (let index = 1; index < points.length; index += 1) {
       const point = points[index];
       if (point) {
-        pathData += ` H ${x(point.souls)} V ${y(upper[index] ?? 0)}`;
+        vertices.push(
+          { x: x(point.souls), y: y(upper[index - 1] ?? 0) },
+          { x: x(point.souls), y: y(upper[index] ?? 0) },
+        );
       }
     }
+    const last = points.at(-1);
+    if (!last) {
+      return "";
+    }
+    vertices.push({ x: x(last.souls), y: y(lower.at(-1) ?? 0) });
     for (let index = points.length - 1; index >= 0; index -= 1) {
       const point = points[index];
-      if (point) {
-        pathData += ` V ${y(lower[index] ?? 0)}`;
-        if (index > 0) {
-          const previousPoint = points[index - 1];
-          if (previousPoint) {
-            pathData += ` H ${x(previousPoint.souls)} V ${y(lower[index - 1] ?? 0)}`;
-          }
+      if (point && index > 0) {
+        const previousPoint = points[index - 1];
+        if (previousPoint) {
+          vertices.push(
+            { x: x(point.souls), y: y(lower[index - 1] ?? 0) },
+            { x: x(previousPoint.souls), y: y(lower[index - 1] ?? 0) },
+          );
         }
       }
     }
-    return `${pathData} Z`;
+    return roundedPath(vertices, true);
   };
   const addContributionArea = (
     name: string,
@@ -2751,10 +2850,21 @@ function renderSpiritProgressionGraph(): void {
 
   const firstPoint = points[0];
   if (firstPoint) {
-    let pathData = `M ${x(firstPoint.souls)} ${y(firstPoint.spiritPower)}`;
-    for (const point of points.slice(1)) {
-      pathData += ` H ${x(point.souls)} V ${y(point.spiritPower)}`;
-    }
+    const pathData = roundedPath(
+      points.flatMap((point, index) => {
+        if (index === 0) {
+          return [{ x: x(point.souls), y: y(point.spiritPower) }];
+        }
+        const previousPoint = points[index - 1];
+        return previousPoint
+          ? [
+              { x: x(point.souls), y: y(previousPoint.spiritPower) },
+              { x: x(point.souls), y: y(point.spiritPower) },
+            ]
+          : [];
+      }),
+      false,
+    );
     addElement("path", {
       d: pathData,
       class: "progression-chart-line",
@@ -2767,10 +2877,26 @@ function renderSpiritProgressionGraph(): void {
         point.conditionalPercentItemSpiritPower !== 0,
     );
     if (hasConditionalModifier) {
-      let conditionalPathData = `M ${x(firstPoint.souls)} ${y(firstPoint.conditionalSpiritPower)}`;
-      for (const point of points.slice(1)) {
-        conditionalPathData += ` H ${x(point.souls)} V ${y(point.conditionalSpiritPower)}`;
-      }
+      const conditionalPathData = roundedPath(
+        points.flatMap((point, index) => {
+          if (index === 0) {
+            return [
+              { x: x(point.souls), y: y(point.conditionalSpiritPower) },
+            ];
+          }
+          const previousPoint = points[index - 1];
+          return previousPoint
+            ? [
+                {
+                  x: x(point.souls),
+                  y: y(previousPoint.conditionalSpiritPower),
+                },
+                { x: x(point.souls), y: y(point.conditionalSpiritPower) },
+              ]
+            : [];
+        }),
+        false,
+      );
       addElement("path", {
         d: conditionalPathData,
         class: "progression-chart-line progression-chart-line--conditional",

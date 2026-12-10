@@ -389,7 +389,7 @@ button:disabled {
 .progression-chart-layout {
   display: grid;
   grid-template-columns: 1.5rem minmax(0, 1fr);
-  grid-template-rows: minmax(9rem, 1fr) auto;
+  grid-template-rows: minmax(22rem, auto) auto;
   align-items: center;
   gap: 0.25rem 0.45rem;
   margin-top: 0.7rem;
@@ -444,7 +444,7 @@ button:disabled {
 .progression-chart-svg {
   display: block;
   width: 100%;
-  min-height: 14rem;
+  height: clamp(22rem, 42vw, 36rem);
   overflow: visible;
   cursor: grab;
   touch-action: none;
@@ -462,14 +462,14 @@ button:disabled {
 
 .progression-chart-tick {
   fill: #b6bdcc;
-  font-size: 11px;
+  font-size: 13px;
 }
 
 .progression-chart-line {
   fill: none;
   stroke: #9db6ff;
   stroke-linejoin: round;
-  stroke-width: 3;
+  stroke-width: 4;
 }
 
 .progression-chart-line--conditional {
@@ -478,13 +478,14 @@ button:disabled {
 }
 
 .progression-chart-area {
-  fill-opacity: 0.58;
-  stroke: #17191f;
-  stroke-width: 0.5;
+  fill-opacity: 0.48;
+  stroke: #ffffff24;
+  stroke-linejoin: round;
+  stroke-width: 1;
 }
 
 .progression-chart-area--conditional {
-  fill-opacity: 0.4;
+  fill-opacity: 0.34;
   stroke-dasharray: 3 2;
 }
 
