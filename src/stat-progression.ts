@@ -314,8 +314,16 @@ type StatSource = {
 export type AbilityPropertyScale = {
   baseValue: number;
   statScale: number;
-  scalingStat: string;
+  scalingStat: "ETechPower" | "ETechRange" | "EWeaponPower";
 };
+
+function isSupportedAbilityScalingStat(
+  value: unknown,
+): value is AbilityPropertyScale["scalingStat"] {
+  return ["ETechPower", "ETechRange", "EWeaponPower"].includes(
+    typeof value === "string" ? value : "",
+  );
+}
 
 export function getAbilityPropertyScale(
   asset: Record<string, unknown>,
@@ -332,18 +340,35 @@ export function getAbilityPropertyScale(
   }
   const scaleFunction = property.scale_function;
   if (!isRecord(scaleFunction)) {
-    return { baseValue, statScale: 0, scalingStat: "" };
+    return "This ability property does not scale with a supported stat.";
   }
   const scalingStat = scaleFunction.specific_stat_scale_type;
   const statScale = numericValue(scaleFunction.stat_scale);
   if (
-    typeof scalingStat !== "string" ||
+    !isSupportedAbilityScalingStat(scalingStat) ||
     statScale === undefined ||
-    !["ETechPower", "ETechRange"].includes(scalingStat)
+    (scalingStat === "EWeaponPower" &&
+      scaleFunction.class_name !== "scale_function_kinetic_carbine_damage")
   ) {
     return "This ability property's scaling formula is not supported yet.";
   }
-  return { baseValue, statScale, scalingStat };
+  return {
+    baseValue,
+    statScale,
+    scalingStat,
+  };
+}
+
+export function getScalableAbilityPropertyKeys(
+  asset: Record<string, unknown>,
+): string[] {
+  const properties = asset.properties;
+  if (!isRecord(properties)) {
+    return [];
+  }
+  return Object.keys(properties).filter(
+    (key) => typeof getAbilityPropertyScale(asset, key) !== "string",
+  );
 }
 
 function calculateValue(
@@ -500,12 +525,27 @@ function calculateValue(
       if (!abilityScale) {
         throw new Error("Select an ability property to calculate.");
       }
-      const scaledStat =
-        abilityScale.scalingStat === "ETechPower"
-          ? spiritPower
-          : (hasBase ? rules.startingStats.techRange ?? 1 : 0) *
-            (1 + (modifiers.MODIFIER_VALUE_TECH_RANGE_PERCENT ?? 0) / 100);
-      return abilityScale.baseValue + abilityScale.statScale * scaledStat;
+      if (abilityScale.scalingStat === "ETechPower") {
+        return abilityScale.baseValue + abilityScale.statScale * spiritPower;
+      }
+      if (abilityScale.scalingStat === "ETechRange") {
+        const techRange =
+          (hasBase ? rules.startingStats.techRange ?? 1 : 0) *
+          (1 + (modifiers.MODIFIER_VALUE_TECH_RANGE_PERCENT ?? 0) / 100);
+        return abilityScale.baseValue + abilityScale.statScale * techRange;
+      }
+      const baseWeaponDamage = rules.weapon?.bulletDamage;
+      if (baseWeaponDamage === undefined || baseWeaponDamage <= 0) {
+        throw new Error(
+          "The hero's primary weapon damage is unavailable for this ability property.",
+        );
+      }
+      const weaponDamage = calculateValue("gun-damage", rules, sources);
+      // The Carbine's weapon-power scale is a percentage of primary-weapon damage.
+      return (
+        abilityScale.baseValue +
+        (abilityScale.statScale / 100) * weaponDamage
+      );
     }
   }
 }

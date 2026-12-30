@@ -9,6 +9,7 @@ import {
 import {
   calculateCombatStatPoints,
   getAbilityPropertyScale,
+  getScalableAbilityPropertyKeys,
   itemStatModifiersFromAsset,
   type CombatStatRules,
 } from "../src/stat-progression.ts";
@@ -293,6 +294,13 @@ test("ability property scaling resolves Spirit Power-based API scales", () => {
     ),
     "string",
   );
+  assert.equal(
+    typeof getAbilityPropertyScale(
+      { properties: { Charges: { value: "2" } } },
+      "Charges",
+    ),
+    "string",
+  );
   if (typeof scale === "string") {
     return;
   }
@@ -328,4 +336,102 @@ test("ability property scaling resolves Spirit Power-based API scales", () => {
     scale,
   );
   assert.ok(Math.abs((points.at(-1)?.value ?? 0) - 51.6) < 1e-9);
+});
+
+test("ability property choices omit static and unsupported properties", () => {
+  const asset = {
+    properties: {
+      Constant: { value: "5" },
+      Cooldown: {
+        value: "30",
+        scale_function: {
+          class_name: "scale_function_single_stat",
+          specific_stat_scale_type: "ETechCooldown",
+          stat_scale: -1,
+        },
+      },
+      CarbineDamage: {
+        value: 5,
+        scale_function: {
+          class_name: "scale_function_kinetic_carbine_damage",
+          specific_stat_scale_type: "EWeaponPower",
+          stat_scale: 110,
+        },
+      },
+      UnknownWeaponScale: {
+        value: 2,
+        scale_function: {
+          class_name: "scale_function_single_stat",
+          specific_stat_scale_type: "EWeaponPower",
+          stat_scale: 0.5,
+        },
+      },
+    },
+  };
+
+  assert.deepEqual(getScalableAbilityPropertyKeys(asset), ["CarbineDamage"]);
+});
+
+test("Kinetic Carbine damage scales with calculated weapon damage", () => {
+  const minScale = getAbilityPropertyScale(
+    {
+      properties: {
+        MinBonusBulletDamage: {
+          value: 5,
+          scale_function: {
+            class_name: "scale_function_kinetic_carbine_damage",
+            specific_stat_scale_type: "EWeaponPower",
+            stat_scale: 10,
+          },
+        },
+      },
+    },
+    "MinBonusBulletDamage",
+  );
+  const maxScale = getAbilityPropertyScale(
+    {
+      properties: {
+        MaxBonusBulletDamage: {
+          value: 5,
+          scale_function: {
+            class_name: "scale_function_kinetic_carbine_damage",
+            specific_stat_scale_type: "EWeaponPower",
+            stat_scale: 110,
+          },
+        },
+      },
+    },
+    "MaxBonusBulletDamage",
+  );
+  if (typeof minScale === "string" || typeof maxScale === "string") {
+    throw new Error("Expected supported Kinetic Carbine damage scales.");
+  }
+
+  const progression = calculateSpiritProgression(
+    spiritRules,
+    1400,
+    [
+      purchase({
+        itemSlotType: null,
+        statModifiers: { MODIFIER_VALUE_WEAPON_DAMAGE_INCREASE: 50 },
+      }),
+    ],
+  );
+  const minimum = calculateCombatStatPoints(
+    rules(),
+    progression.points,
+    "ability-property",
+    minScale,
+  );
+  const maximum = calculateCombatStatPoints(
+    rules(),
+    progression.points,
+    "ability-property",
+    maxScale,
+  );
+
+  assert.equal(minimum[0]?.value, 6);
+  assert.equal(minimum.at(-1)?.value, 6.5);
+  assert.equal(maximum[0]?.value, 16);
+  assert.equal(maximum.at(-1)?.value, 21.5);
 });

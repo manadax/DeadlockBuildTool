@@ -25,18 +25,19 @@ The build progression workspace currently provides:
 - A purchase timeline with required items in build order and selected optional
   items in the user's chosen position, showing assumed tier costs: T1 800,
   T2 1,600, T3 3,200, and T4 6,400 souls.
-- A 12-item inventory limit. When an item is at capacity, later timeline items
-  can still be purchased by skipping an item or selecting an item to remove.
-  Direct upgrade components from the API are automatically consumed and their
-  prices credited against the upgrade cost; a manual slot replacement receives
-  no price discount. Items with no API component metadata are not assumed to be
-  upgrades.
+- A 12-item inventory limit, with no more than 4 active items. When a purchase
+  would exceed either limit, the timeline asks the user to replace an eligible
+  held item or skip the purchase. Direct upgrade components from the API are
+  automatically consumed and their prices credited against the upgrade cost;
+  a manual replacement receives no price discount. Items with no API component
+  metadata are not assumed to be upgrades.
 - Mouse-wheel zoom over both graph axes, panning by dragging, and a reset-zoom
   control.
 - Ability and property selectors populated from the loaded hero's API data.
-  Ability properties with supported Spirit Power or Tech Range scaling are
-  graphed with item contributions. Ability-order upgrades are not assigned
-  net-worth thresholds and are not included in that chart.
+  Dynamically scaled properties with supported Spirit Power, Tech Range, or
+  Weapon Power inputs are graphed with item contributions; static properties
+  are omitted. Ability-order upgrades and triggered item procs are not included
+  because the API does not associate ability hits with proc compatibility.
 
 The Spirit calculation uses this model:
 
