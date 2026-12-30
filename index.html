@@ -75,11 +75,20 @@
               <p class="data-note tooltip-hint">
                 Hover over or keyboard-focus an underlined name for details.
               </p>
-              <section
-                id="build-progression-workspace"
-                class="progression-workspace"
-                aria-labelledby="build-progression-heading"
+              <button
+                id="open-progression-dialog"
+                class="open-progression-dialog"
+                type="button"
+                hidden
               >
+                Open graph
+              </button>
+              <div id="build-progression-host">
+                <section
+                  id="build-progression-workspace"
+                  class="progression-workspace"
+                  aria-labelledby="build-progression-heading"
+                >
                 <header class="progression-workspace-header">
                   <div>
                     <h3 id="build-progression-heading">Build progression</h3>
@@ -165,9 +174,12 @@
                       </div>
                     </div>
                     <p>
-                      Ability properties include supported Spirit Power and
-                      Tech Range scaling. Their upgrade-order steps are not
-                      assigned to net-worth thresholds. Scroll over the graph to
+                      Ability properties with supported Spirit Power, Tech
+                      Range, or Weapon Power scaling are available; static
+                      properties are omitted. Upgrade-order steps are not
+                      assigned to net-worth thresholds, and triggered item
+                      procs are not simulated because the API does not identify
+                      which ability hits trigger them. Scroll over the graph to
                       zoom both axes, then drag to pan. Page scrolling remains
                       unchanged outside the graph.
                     </p>
@@ -222,7 +234,8 @@
                     </div>
                   </section>
                 </div>
-              </section>
+                </section>
+              </div>
               <div class="build-analysis-grid">
                 <section class="analysis-panel" aria-labelledby="hero-analysis-heading">
                   <h4 id="hero-analysis-heading">Hero data</h4>
@@ -260,6 +273,13 @@
         </div>
       </section>
     </main>
+    <dialog id="progression-dialog" class="progression-dialog" aria-labelledby="progression-dialog-heading">
+      <header class="progression-dialog-header">
+        <h2 id="progression-dialog-heading">Build graph</h2>
+        <button id="close-progression-dialog" type="button">Close graph</button>
+      </header>
+      <div id="progression-dialog-content" class="progression-dialog-content"></div>
+    </dialog>
     <footer>
       <p>
         Deadlock and its game data are the property of Valve Corporation.

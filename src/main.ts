@@ -15,6 +15,7 @@ import {
   calculateCombatStatPoints,
   combatStatRulesFromHero,
   getAbilityPropertyScale,
+  getScalableAbilityPropertyKeys,
   itemStatModifiersFromAsset,
   isCombatStatAxis,
   type AbilityPropertyScale,
@@ -100,6 +101,18 @@ const buildAbilityOrder = requireElement<HTMLOListElement>(
   "#build-ability-order",
 );
 const buildLookupRaw = requireElement<HTMLPreElement>("#build-lookup-raw");
+const openProgressionDialog =
+  requireElement<HTMLButtonElement>("#open-progression-dialog");
+const closeProgressionDialog =
+  requireElement<HTMLButtonElement>("#close-progression-dialog");
+const progressionDialog =
+  requireElement<HTMLDialogElement>("#progression-dialog");
+const progressionDialogContent =
+  requireElement<HTMLDivElement>("#progression-dialog-content");
+const buildProgressionWorkspace =
+  requireElement<HTMLElement>("#build-progression-workspace");
+const buildProgressionHost =
+  requireElement<HTMLDivElement>("#build-progression-host");
 
 type BuildMod = {
   assetId: number;
@@ -1111,47 +1124,36 @@ function getPropertyRows(properties: unknown): [string, string][] {
   });
 }
 
-function getNumericAbilityProperties(
+function getScalableAbilityProperties(
   asset: GameAsset,
 ): { key: string; label: string }[] {
-  if (!isRecord(asset.raw.properties)) {
+  const properties = asset.raw.properties;
+  if (!isRecord(properties)) {
     return [];
   }
-
-  return Object.entries(asset.raw.properties)
-    .flatMap(([key, value]) => {
-      if (!isRecord(value)) {
-        return [];
-      }
-
-      const rawValue = value.value;
-      const hasNumericValue =
-        typeof rawValue === "number"
-          ? Number.isFinite(rawValue)
-          : typeof rawValue === "string" &&
-            rawValue.trim().length > 0 &&
-            Number.isFinite(Number.parseFloat(rawValue));
-      const hasScalingFunction = isRecord(value.scale_function);
-      if (
-        (!hasNumericValue || !hasUsefulPropertyValue(rawValue)) &&
-        !hasScalingFunction
-      ) {
-        return [];
-      }
-      return [
-        {
-          key,
-          label:
-            typeof value.label === "string" && value.label.trim()
-              ? value.label
-              : formatLabel(key),
-        },
-      ];
-    })
-    .filter(
-      ({ key }) =>
-        typeof getAbilityPropertyScale(asset.raw, key) !== "string",
-    );
+  const options = getScalableAbilityPropertyKeys(asset.raw).map((key) => {
+    const property = properties[key];
+    return {
+      key,
+      label:
+        isRecord(property) &&
+        typeof property.label === "string" &&
+        property.label.trim()
+          ? property.label
+          : formatLabel(key),
+    };
+  });
+  const labelCounts = new Map<string, number>();
+  for (const { label } of options) {
+    labelCounts.set(label, (labelCounts.get(label) ?? 0) + 1);
+  }
+  return options.map(({ key, label }) => ({
+    key,
+    label:
+      (labelCounts.get(label) ?? 0) > 1
+        ? `${label} (${formatLabel(key)})`
+        : label,
+  }));
 }
 
 function renderAssetMetadata(
@@ -3143,7 +3145,7 @@ function renderSpiritProgressionGraph(): void {
     const note = document.createElement("p");
     note.className = "progression-stat-note";
     note.textContent =
-      "Ability-point upgrades are not assigned to a net-worth threshold and are not included.";
+      "Ability-point upgrades are not assigned to a net-worth threshold and are not included. Triggered item procs are also excluded because the API does not identify which ability hits trigger them.";
     progressionChart.append(note);
   }
   const capacityWarnings = [
@@ -3237,10 +3239,10 @@ function updateProgressionYAxisLabel(): void {
 
 function populateProgressionAbilityProperties(): void {
   const asset = progressionAbilityAssets.get(progressionAbility.value);
-  const propertyOptions = asset ? getNumericAbilityProperties(asset) : [];
+  const propertyOptions = asset ? getScalableAbilityProperties(asset) : [];
   if (propertyOptions.length === 0) {
     const emptyOption = document.createElement("option");
-    emptyOption.textContent = "No supported numeric properties available";
+    emptyOption.textContent = "No supported scalable properties available";
     emptyOption.disabled = true;
     emptyOption.selected = true;
     progressionAbilityProperty.replaceChildren(emptyOption);
@@ -3451,6 +3453,7 @@ function renderBuildLookup(
   renderAbilityOrder(build.abilityOrder, assets);
   buildLookupRaw.textContent = JSON.stringify(build.payload, null, 2);
   buildLookupResult.hidden = false;
+  openProgressionDialog.hidden = false;
 }
 
 checkButton.addEventListener("click", async () => {
@@ -3530,6 +3533,35 @@ progressionAbilityProperty.addEventListener("change", () => {
   progressionZoomCenterY = 0.5;
   updateProgressionYAxisLabel();
   renderSpiritProgressionGraph();
+});
+
+openProgressionDialog.addEventListener("click", () => {
+  progressionDialogContent.append(buildProgressionWorkspace);
+  document.body.classList.add("progression-dialog-open");
+  progressionDialog.showModal();
+});
+
+function closeProgressionDialogAndRestore(): void {
+  if (progressionDialog.open) {
+    progressionDialog.close();
+  }
+  buildProgressionHost.append(buildProgressionWorkspace);
+  document.body.classList.remove("progression-dialog-open");
+}
+
+closeProgressionDialog.addEventListener("click", () => {
+  closeProgressionDialogAndRestore();
+});
+
+progressionDialog.addEventListener("close", () => {
+  buildProgressionHost.append(buildProgressionWorkspace);
+  document.body.classList.remove("progression-dialog-open");
+});
+
+progressionDialog.addEventListener("click", (event) => {
+  if (event.target === progressionDialog) {
+    closeProgressionDialogAndRestore();
+  }
 });
 
 buildLookupForm.addEventListener("submit", async (event) => {

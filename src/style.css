@@ -231,6 +231,107 @@ button:disabled {
   background: #171c26;
 }
 
+.open-progression-dialog {
+  margin: 0.25rem 0 0.75rem;
+  border: 1px solid #7d90c7;
+  color: #d3ddff;
+  background: #29324a;
+}
+
+.open-progression-dialog:hover,
+.open-progression-dialog:focus-visible {
+  border-color: #b8c8ff;
+  background: #333f60;
+}
+
+.progression-dialog-open {
+  overflow: hidden;
+}
+
+.progression-dialog {
+  box-sizing: border-box;
+  width: calc(100vw - 2rem);
+  height: calc(100dvh - 2rem);
+  max-width: none;
+  max-height: none;
+  margin: 1rem;
+  padding: 0;
+  border: 1px solid #46536b;
+  border-radius: 0.75rem;
+  color: #e8eaf0;
+  background: #17191f;
+  overflow: hidden;
+}
+
+.progression-dialog::backdrop {
+  background: rgb(7 9 14 / 82%);
+  backdrop-filter: blur(3px);
+}
+
+.progression-dialog-header {
+  display: flex;
+  height: 3.5rem;
+  box-sizing: border-box;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.65rem 1rem;
+  border-bottom: 1px solid #46536b;
+  background: #20232b;
+}
+
+.progression-dialog-header h2 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.progression-dialog-header button {
+  padding: 0.45rem 0.7rem;
+  border: 1px solid #555c6b;
+  color: #e8eaf0;
+  background: #17191f;
+  font-size: 0.82rem;
+}
+
+.progression-dialog-content {
+  height: calc(100% - 3.5rem);
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+.progression-dialog .progression-workspace {
+  height: 100%;
+  box-sizing: border-box;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  overflow: hidden;
+}
+
+.progression-dialog .progression-preview-note,
+.progression-dialog .progression-preview-card:not(.progression-preview-card--chart) {
+  display: none;
+}
+
+.progression-dialog .progression-preview-grid {
+  display: block;
+}
+
+.progression-dialog .progression-preview-card--chart {
+  height: calc(100% - 5.5rem);
+  box-sizing: border-box;
+}
+
+.progression-dialog .progression-chart-layout {
+  grid-template-rows: minmax(12rem, calc(100dvh - 15rem)) auto;
+  height: calc(100dvh - 12.5rem);
+}
+
+.progression-dialog .progression-chart-svg {
+  height: 100%;
+  min-height: 12rem;
+  max-height: none;
+}
+
 .progression-workspace-header {
   display: flex;
   flex-wrap: wrap;

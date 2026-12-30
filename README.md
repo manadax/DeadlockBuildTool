@@ -15,8 +15,10 @@ Spirit Power, bullet damage, fire rate, max health, bullet and Spirit resist,
 movement speed, and derived effective health. Stacked areas show hero boon
 growth, shop investment, and each item's contribution; conditional item
 modifiers appear as separate areas above the baseline. Ability properties can
-also be graphed when their API scaling uses supported Spirit Power or Tech
-Range inputs. Ability-order upgrades are not assigned net-worth thresholds.
+also be graphed when their API scaling uses supported Spirit Power, Tech Range,
+or Weapon Power inputs; static properties are omitted. Ability-order upgrades
+are not assigned net-worth thresholds, and triggered item procs are not
+simulated because the API does not identify which ability hits trigger them.
 Required purchases stay in
 build order within the net-worth cap; optional items start in a separate list
 and can be dragged into, positioned within, or removed from the purchase order.
@@ -37,6 +39,10 @@ information. Raw build data remains available for inspection.
 The hero catalog also includes descriptions, overview tags, loadout
 identifiers, and level progression. Heroes missing overview tags or descriptions
 are highlighted and sorted last.
+
+For a repository-oriented guide covering architecture, data flow, progression
+assumptions, testing, and deployment, see
+[Project Documentation](./PROJECT_DOCUMENTATION.md).
 
 **Live site:** [manadax.github.io/DeadlockBuildTool](https://manadax.github.io/DeadlockBuildTool/)
 
